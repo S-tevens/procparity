@@ -11,6 +11,15 @@ ProcParity uses Gemini to record what a legacy stored procedure *actually does t
 
 ---
 
+## Judge walkthrough
+
+1. Start the stack with `docker compose up --build --wait`.
+2. Open [the showcase](http://localhost:8501/showcase), run the rounding case, then inspect its Impact Map and download the accepted evidence bundle.
+3. For the track's live model demonstration, use **Open Gemini run setup** after configuring credentials.
+4. See [final-round materials](docs/final-round.md) for the evidence checklist, demo order and judge questions.
+
+Run `python3 eval/smoke_demo.py` against the running stack to check the authored demo through the same API used in the browser.
+
 ## Table of contents
 
 - [Why this exists](#why-this-exists)

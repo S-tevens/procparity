@@ -616,9 +616,14 @@ async function initialize() {
       el("p", sample.description)));
   }
   modeHelp();
-  const run = new URLSearchParams(window.location.search).get("run");
+  const params = new URLSearchParams(window.location.search);
+  const run = params.get("run");
   if (run && /^[0-9a-f]{32}$/.test(run)) {
     await selectRun(run);
+  } else if (params.get("new") === "gemini") {
+    showSetup();
+    $("mode").value = "gemini";
+    modeHelp();
   } else {
     showOverview();
   }
