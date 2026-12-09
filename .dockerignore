@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+**/__pycache__
+.pytest_cache
+var
+eval/results
+*.key
+service-account*.json

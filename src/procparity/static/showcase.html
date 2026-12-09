@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProcParity — Live demonstration</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<link rel="stylesheet" href="/assets/showcase.css">
+<script type="module" src="/assets/showcase.js"></script>
+</head>
+<body class="showcase">
+<header class="top"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">⇄</span>ProcParity</a><a class="api-link" href="/">Migration workspace ↗</a></header>
+<main>
+<section class="hero">
+<p class="track">CodeRED ’26 · Niveus Solutions</p>
+<h1>Would you merge this migration?</h1>
+<p class="lede">The Python looks right. A half-cent fee exposes a different result. Run both versions on PostgreSQL fixtures and decide with the evidence in front of you.</p>
+<div class="actions"><button class="button primary" id="run">Run the rounding case</button><span id="progress" role="status">Authored baseline and repair · live PostgreSQL execution</span></div>
+</section>
+<section id="results" class="stack" hidden aria-label="Execution evidence">
+<div id="comparison" class="proof-grid"></div>
+<div class="panel"><h2>Why it changed</h2><p class="subtitle">PostgreSQL rounds a numeric tie away from zero. The baseline used half-even rounding. The corrected Python uses Decimal with the same tie rule as the routine.</p></div>
+<div class="panel"><h2>Review decision</h2><p id="gate" class="subtitle"></p><div class="actions"><button class="button primary" id="accept" disabled>Accept this revision</button><a id="download" class="button" hidden>Download evidence bundle</a><a id="open-run" class="button" href="/">Inspect the full run</a></div></div>
+</section>
+</main>
+</body>
+</html>
