@@ -33,6 +33,8 @@ const ICONS = {
   download: "M12 4v12M6 11l6 6 6-6M5 20h14",
   database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  copy: "M9 9h10v10H9zM5 15V5h10",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
   bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
 };
 function icon(name) {
@@ -213,7 +215,7 @@ function lineDiff(before, after) {
   return { a, b, rows, added: rows.filter((row) => row.changed && row.right !== null).length, removed: rows.filter((row) => row.changed && row.left !== null).length };
 }
 
-function diffView(before, after, labels, onlyChanges) {
+function diffView(before, after, labels, onlyChanges, filename = "routine.py") {
   const { a, b, rows, added, removed } = lineDiff(before, after);
   const context = 3;
   const near = rows.map(() => !onlyChanges);
@@ -247,8 +249,15 @@ function diffView(before, after, labels, onlyChanges) {
     grid.append(line);
   });
   gap();
-  const summary = append(el("p", undefined, "sxs-count"), el("span", `+${added}`, "plus"), el("span", `−${removed}`, "minus"),
-    el("span", added || removed ? "lines changed" : "No lines changed. The two versions are identical.", "hint"));
+  const copy = button("Copy", async () => {
+    try { await navigator.clipboard.writeText(after); notify({ kind: "same", title: "Copied", text: `${labels[1]} is on your clipboard.` }); }
+    catch { notify({ kind: "differ", title: "Could not copy", text: "Your browser blocked clipboard access. Select the code and copy it instead." }); }
+  }, "button small");
+  copy.prepend(icon("copy"));
+  const summary = append(el("div", undefined, "file-bar"),
+    append(el("span", undefined, "file-name"), el("span", "py", "lang"), el("code", filename)),
+    append(el("span", undefined, "sxs-count"), el("span", `−${removed}`, "minus"), el("span", `+${added}`, "plus")),
+    added || removed ? null : el("span", "No lines changed", "hint"), copy);
   const head = append(el("div", undefined, "sxs-head"), el("span", labels[0]), el("span", labels[1]));
   return append(el("div", undefined, "sxs-wrap"), summary, append(el("div", undefined, "sxs-scroll"), head, grid));
 }
@@ -448,20 +457,80 @@ async function renderOverview() {
       button("Start a new check", () => showSetup(true), "button primary", "plus")));
     return;
   }
-  await Promise.all(runs.slice(0, 12).filter((run) => run.state === "complete" && !runDetails.has(run.id)).map(async (run) => {
+  await Promise.all(runs.slice(0, 24).filter((run) => run.state === "complete" && !runDetails.has(run.id)).map(async (run) => {
     try { const full = await api(`/api/runs/${run.id}`); if (full.result) runDetails.set(run.id, { ...summarize(full.result), result: full.result }); } catch { /* shown as Finished */ }
   }));
   if (page !== "overview") return;
   renderRunLinks();
-  const rows = runs.slice(0, 12).map((run) => {
+  host.replaceChildren(resultsGrid(runs.slice(0, 8)), board(runs.slice(0, 24)));
+}
+
+/** One row of squares per run, like a posture map: every test, same or different. */
+function resultsGrid(list) {
+  const rows = list.filter((run) => runDetails.has(run.id));
+  if (!rows.length) return null;
+  const grid = el("div", undefined, "posture");
+  for (const run of rows) {
     const detail = runDetails.get(run.id);
-    const [label, kind] = runStatus(run);
-    const result = detail
-      ? append(el("div"), chip(label, kind), spaced(el("div", detail.text, "hint"), 6), tape(detail.result, { mini: true }))
-      : append(el("div"), chip(label, kind), run.error ? spaced(el("div", run.error, "hint"), 6) : null);
-    return [button(run.title, () => selectRun(run.id), "link-button"), result, run.mode === "demo" ? "Prepared translation" : "Gemini", when(run.created)];
-  });
-  host.replaceChildren(table(["Routine", "Result", "Python written by", "Started"], rows, "runs-table"));
+    const same = detail.tests.filter((row) => row.passed).length;
+    const name = button(run.title, () => selectRun(run.id), "posture-name");
+    grid.append(name, tape(detail.result, { mini: true, onPick: (row) => { targetCase = row.id; selectRun(run.id, "tests"); } }),
+      el("span", `${same}/${detail.tests.length}`, `posture-score ${detail.kind}`));
+  }
+  const legend = append(el("div", undefined, "tape-legend"), append(el("span"), el("i", undefined, "same"), "Same as the SQL"), append(el("span"), el("i", undefined, "differ"), "Different"), el("span", "Dashed line: tests kept back until the end"));
+  legend.style.marginTop = "0";
+  return append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "Test results by run"), legend), grid);
+}
+
+const COLUMNS = [
+  { key: "fix", title: "Needs a fix", note: "The Python gives a different result, or the run failed" },
+  { key: "decide", title: "Ready to decide", note: "Results are in and nobody has decided yet" },
+  { key: "running", title: "Running", note: "Checks still in progress" },
+  { key: "done", title: "Decided", note: "Accepted or rejected by a reviewer" },
+];
+
+function columnFor(run) {
+  const detail = runDetails.get(run.id);
+  if (run.state === "failed") return "fix";
+  if (!detail) return run.state === "complete" ? "decide" : "running";
+  if (detail.decision) return "done";
+  return detail.kind === "differ" ? "fix" : "decide";
+}
+
+function runCard(run) {
+  const detail = runDetails.get(run.id);
+  const [label, kind] = runStatus(run);
+  const card = button("", () => selectRun(run.id), `run-card ${kind}`);
+  const tags = el("div", undefined, "tags");
+  tags.append(el("span", run.mode === "demo" ? "Prepared translation" : "Gemini", "tag"));
+  if (detail) {
+    const result = detail.result;
+    const repairs = Math.max(0, result.attempts.length - 1);
+    tags.append(el("span", repairs ? plural(repairs, "repair") : "No repairs", "tag"));
+    tags.append(el("span", detail.unseen.length ? `${detail.unseen.length} kept back` : "None kept back", "tag"));
+    if (result.coverage.total) tags.append(el("span", `Branches ${result.coverage.exercised.length}/${result.coverage.total}`, "tag"));
+    if (result.mutation?.total) tags.append(el("span", `Bugs caught ${result.mutation.killed}/${result.mutation.total}`, "tag"));
+  }
+  const reason = detail ? (detail.decision ? `${label} by ${detail.decision.actor || "a reviewer"}. ${detail.text}` : detail.text)
+    : run.state === "failed" ? (run.error || "The run stopped before results were recorded.") : "Running both versions on fresh databases.";
+  return append(card,
+    append(el("span", undefined, `pill ${kind}`), el("span", undefined, `dot ${kind}`), label),
+    el("strong", run.title, "card-title"),
+    el("span", reason, `reason ${kind}`),
+    tags,
+    append(el("span", undefined, "card-foot"), icon(run.mode === "demo" ? "code" : "sparkle"), detail?.result.routine.name || "routine", el("span", when(run.created), "faint")));
+}
+
+function board(list) {
+  const wrap = el("div", undefined, "board");
+  for (const column of COLUMNS) {
+    const cards = list.filter((run) => columnFor(run) === column.key);
+    if (column.key === "running" && !cards.length) continue;
+    wrap.append(append(el("section", undefined, "column"),
+      append(el("header"), append(el("div"), el("h2", column.title), el("p", column.note, "hint")), el("span", String(cards.length), "count")),
+      cards.length ? append(el("div", undefined, "cards"), ...cards.map(runCard)) : el("p", "Nothing here.", "empty-column")));
+  }
+  return wrap;
 }
 
 async function selectRun(id, initialView) {
@@ -850,32 +919,86 @@ function compareVersions(result) {
   chooser.addEventListener("change", () => { compareKey = chooser.value; go("attempts", "#compare-pick"); });
   const controls = append(el("div", undefined, "actions"), toggle("Show changes only", onlyChanges, (next) => { onlyChanges = next; compareKey = pair.key; go("attempts", ".switch"); }), chooser);
   const section = append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "What changed in the Python"), controls),
-    spaced(diffView(pair.from.code, pair.to.code, [`Before: ${pair.from.label}`, `After: ${pair.to.label}`], onlyChanges), 0));
+    spaced(diffView(pair.from.code, pair.to.code, [`Before: ${pair.from.label}`, `After: ${pair.to.label}`], onlyChanges, `${result.routine.name}.py`), 0));
   section.id = "compare";
   return section;
 }
 
-function attemptsView(result) {
-  const timeline = el("ol", undefined, "timeline");
+const ACTORS = {
+  checker: { name: "ProcParity", tag: "verifier", avatar: "checker" },
+  gemini: { name: "Gemini", tag: "coding agent", avatar: "agent", glyph: "sparkle" },
+  prepared: { name: "Prepared translation", tag: "demo", avatar: "agent", glyph: "code" },
+  human: { name: "Reviewer", tag: "human", avatar: "human", glyph: "user" },
+};
+function actorFor(origin = "") {
+  if (/human|edit/i.test(origin)) return ACTORS.human;
+  return /gemini/i.test(origin) ? ACTORS.gemini : ACTORS.prepared;
+}
+
+function comment(actor, when, ...body) {
+  const avatar = el("span", undefined, `avatar ${actor.avatar}`);
+  if (actor.avatar === "checker") avatar.append(append(el("span", undefined, "brand-mark"), el("span"), el("span")));
+  else avatar.append(icon(actor.glyph));
+  return append(el("li"), avatar,
+    append(el("article", undefined, "comment"),
+      append(el("header"), el("strong", actor.name), el("span", actor.tag, "tag"), el("span", when, "faint")),
+      append(el("div", undefined, "comment-body"), ...body)));
+}
+
+/** A red/green block: what the Python gave against what the SQL gave. */
+function suggestion(row) {
+  const expected = outcome(row.expected); const actual = outcome(row.actual);
+  return append(el("div", undefined, "suggestion"),
+    el("div", `${row.id} · ${row.purpose} · input ${args(row)}`, "suggestion-head"),
+    el("div", `− Python gave   ${actual}`, "line-del"),
+    el("div", `+ SQL gave      ${expected}`, "line-add"));
+}
+
+function thread(result, s) {
+  const list = el("ol", undefined, "thread");
   const pairs = new Set(versionPairs(result).map((pair) => pair.key));
+  const compareButton = (number) => (pairs.has(`attempt-${number}`)
+    ? button(number === 1 ? "Compare with the one-shot translation" : `Show what changed from attempt ${number - 1}`,
+      () => { compareKey = `attempt-${number}`; go("attempts", "#compare-pick"); document.getElementById("compare")?.scrollIntoView({ block: "start" }); }, "button small", "diff")
+    : null);
   for (const item of result.attempts) {
+    const actor = actorFor(item.origin);
+    const label = `Attempt ${item.number}`;
+    list.append(comment(actor, label,
+      el("p", item.number === 1 ? "Wrote the first version of the Python." : `Repaired the Python after the differences above.`),
+      item.changes?.length ? el("p", item.changes.join(" "), "muted") : null,
+      item.repair_error ? el("p", `Repair failed: ${item.repair_error}`, "line-del") : null,
+      append(el("div", undefined, "actions"), compareButton(item.number), disclosure("Show this version's Python", el("pre", item.code, "json")))));
+    const failing = (item.failures || []).filter((row) => !row.passed);
     const ok = item.parity.passed === item.parity.total;
-    timeline.append(append(el("li"),
-      append(el("div", undefined, "when"), item.number === 1 ? "First version" : `Repair ${item.number - 1}`, el("small", `Attempt ${item.number}`)),
-      append(el("span", undefined, `glyph ${ok ? "same" : "differ"}`), icon(ok ? "check" : "close")),
-      append(el("div"),
-        append(el("h3"), item.origin, chip(`${item.parity.passed} of ${item.parity.total} same`, ok ? "same" : "differ")),
-        item.changes?.length ? spaced(el("p", item.changes.join(" ")), 4) : null,
-        item.repair_error ? spaced(el("p", `Repair failed: ${item.repair_error}`), 4) : null,
-        spaced(append(el("div", undefined, "actions"),
-          pairs.has(`attempt-${item.number}`) ? button(item.number === 1 ? "Compare with the one-shot translation" : `Compare with attempt ${item.number - 1}`,
-            () => { compareKey = `attempt-${item.number}`; go("attempts", "#compare-pick"); document.getElementById("compare")?.scrollIntoView({ block: "start" }); }, "button small", "diff") : null,
-          disclosure("Show this version's Python", el("pre", item.code, "json"))), 8))));
+    if (ok) {
+      list.append(comment(ACTORS.checker, `checked ${label.toLowerCase()}`,
+        append(el("p", undefined, "verdict-line same"), icon("checkCircle"), `Verified. All ${item.parity.total} tests used while writing give the same result as the SQL.`)));
+    } else {
+      const differ = item.parity.total - item.parity.passed;
+      list.append(comment(ACTORS.checker, `checked ${label.toLowerCase()}`,
+        append(el("p", undefined, "severity"), icon("alert"), el("strong", `${plural(differ, "test")} ${differ === 1 ? "differs" : "differ"}`), el("span", "|", "faint"), el("span", undefined, "dot differ"), "Must fix"),
+        el("p", "The Python gives a different result from the SQL. These tests were sent back for a repair.", "muted"),
+        ...failing.slice(0, 3).map(suggestion),
+        failing.length > 3 ? el("p", `and ${failing.length - 3} more`, "hint") : null));
+    }
   }
-  const intro = el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back to Gemini for a fix.", "hint");
-  intro.style.marginBottom = "14px";
+  if (s.unseen.length) {
+    const same = s.unseen.filter((row) => row.passed).length;
+    const ok = same === s.unseen.length;
+    list.append(comment(ACTORS.checker, "final check",
+      append(el("p", undefined, `verdict-line ${ok ? "same" : "differ"}`), icon(ok ? "checkCircle" : "xCircle"),
+        `${ok ? "Verified." : "Not verified."} ${same} of ${s.unseen.length} tests kept back until the end give the same result. The Python never saw these tests.`),
+      ...s.unseen.filter((row) => !row.passed).slice(0, 3).map(suggestion)));
+  }
+  return list;
+}
+
+function attemptsView(result, s) {
+  const intro = el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back for a fix, then everything ran again.", "hint");
+  intro.style.marginBottom = "16px";
   return append(el("div", undefined, "stack"),
-    append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "How the Python got here", el("span", String(result.attempts.length), "badge"))), intro, timeline),
+    append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "How the Python got here", el("span", String(result.attempts.length), "badge"))), intro, thread(result, s)),
     compareVersions(result),
     panel("One-shot translation for comparison", el("p", `${result.baseline.origin}. Written in one go with no tests and no repair.`, "hint"), spaced(disclosure("Show its Python", el("pre", result.baseline.code, "json")), 8)),
     panel("Gemini calls", result.model_calls.length ? modelTable(result.model_calls) : el("p", "None. This run used the prepared translation.", "muted")));
