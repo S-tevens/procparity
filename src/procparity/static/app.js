@@ -61,6 +61,8 @@ let diffSource = "";
 let diffCase = "";
 let targetCase = "";
 let mapPick = -1;
+let compareKey = "";
+let onlyChanges = true;
 let runs = [];
 let page = "overview";
 const runDetails = new Map();
@@ -149,6 +151,121 @@ function panel(title, ...children) {
 }
 function json(value) { return el("pre", JSON.stringify(value, null, 2), "json"); }
 function disclosure(title, ...children) { return append(el("details"), el("summary", title), ...children); }
+
+/* ---------- syntax colouring (one line at a time, built from DOM nodes) ---------- */
+
+const KEYWORDS = {
+  sql: new Set(("select from where insert into values update set delete create or replace function procedure returns return table as begin end if then else elsif loop "
+    + "for foreach while exit continue declare language plpgsql and not null is in exists case when join left right inner outer on group by order having limit offset "
+    + "raise exception notice perform strict numeric integer int bigint smallint text varchar char boolean date timestamp interval serial default primary key references "
+    + "constraint check unique true false distinct union all returning found new old record setof void cascade").split(" ")),
+  py: new Set(("def return if elif else for while in not and or is None True False import from as with try except finally raise class pass break continue lambda yield "
+    + "global nonlocal assert del async await").split(" ")),
+};
+const TOKENS = {
+  sql: /(--.*$)|('(?:[^']|'')*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_$]*)/g,
+  py: /(#.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)/g,
+};
+
+function highlight(line, lang) {
+  const out = document.createDocumentFragment();
+  const pattern = TOKENS[lang];
+  if (!pattern) { out.append(line); return out; }
+  pattern.lastIndex = 0;
+  let at = 0;
+  for (let match = pattern.exec(line); match; match = pattern.exec(line)) {
+    const [text, comment, string, number, word] = match;
+    let kind = comment ? "c" : string ? "s" : number ? "n" : "";
+    if (word) {
+      if (KEYWORDS[lang].has(lang === "sql" ? word.toLowerCase() : word)) kind = "k";
+      else if (/^\s*\(/.test(line.slice(match.index + text.length))) kind = "f";
+    }
+    if (!kind) continue;
+    if (match.index > at) out.append(line.slice(at, match.index));
+    out.append(el("span", text, `tok-${kind}`));
+    at = match.index + text.length;
+  }
+  if (at < line.length) out.append(line.slice(at));
+  return out;
+}
+
+/* ---------- side-by-side line diff ---------- */
+
+function lineDiff(before, after) {
+  const a = before.trimEnd().split("\n").map((line) => line.trimEnd());
+  const b = after.trimEnd().split("\n").map((line) => line.trimEnd());
+  const n = a.length; const m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  // Rows pair removed lines with added lines, as in a side-by-side review.
+  const rows = []; let dels = []; let adds = [];
+  const flush = () => {
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) rows.push({ changed: true, left: dels[k] ?? null, right: adds[k] ?? null });
+    dels = []; adds = [];
+  };
+  let i = 0; let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { flush(); rows.push({ changed: false, left: i++, right: j++ }); }
+    else if (j >= m || (i < n && lcs[i + 1][j] >= lcs[i][j + 1])) dels.push(i++);
+    else adds.push(j++);
+  }
+  flush();
+  return { a, b, rows, added: rows.filter((row) => row.changed && row.right !== null).length, removed: rows.filter((row) => row.changed && row.left !== null).length };
+}
+
+function diffView(before, after, labels, onlyChanges) {
+  const { a, b, rows, added, removed } = lineDiff(before, after);
+  const context = 3;
+  const near = rows.map(() => !onlyChanges);
+  if (onlyChanges) rows.forEach((row, index) => { if (row.changed) for (let k = Math.max(0, index - context); k <= Math.min(rows.length - 1, index + context); k++) near[k] = true; });
+
+  const grid = el("div", undefined, "sxs");
+  grid.setAttribute("role", "table");
+  grid.setAttribute("aria-label", `${labels[0]} compared with ${labels[1]}`);
+  const side = (index, lines, sign, kind) => {
+    if (index === null) return [el("span", "", "ln blank"), el("span", "", "mk blank"), el("span", "", "cd blank")];
+    const code = el("span", undefined, `cd ${kind}`);
+    code.append(highlight(lines[index], "py"));
+    return [el("span", String(index + 1), `ln ${kind}`), el("span", kind ? sign : "", `mk ${kind}`), code];
+  };
+  let hidden = 0;
+  const gap = () => { if (hidden) grid.append(el("div", `${plural(hidden, "unchanged line")} hidden`, "sxs-gap")); hidden = 0; };
+  rows.forEach((row, index) => {
+    if (!near[index]) { hidden++; return; }
+    if (onlyChanges && (index === 0 || !near[index - 1])) {
+      gap();
+      // Hunk header in the familiar @@ -start,count +start,count @@ form.
+      let end = index; while (end + 1 < rows.length && near[end + 1]) end++;
+      const span = rows.slice(index, end + 1);
+      const lefts = span.map((r) => r.left).filter((v) => v !== null);
+      const rights = span.map((r) => r.right).filter((v) => v !== null);
+      grid.append(el("div", `@@ -${(lefts[0] ?? 0) + 1},${lefts.length} +${(rights[0] ?? 0) + 1},${rights.length} @@`, "sxs-hunk"));
+    }
+    const line = el("div", undefined, "sxs-row");
+    line.setAttribute("role", "row");
+    line.append(...side(row.left, a, "−", row.changed ? "del" : ""), ...side(row.right, b, "+", row.changed ? "add" : ""));
+    grid.append(line);
+  });
+  gap();
+  const summary = append(el("p", undefined, "sxs-count"), el("span", `+${added}`, "plus"), el("span", `−${removed}`, "minus"),
+    el("span", added || removed ? "lines changed" : "No lines changed. The two versions are identical.", "hint"));
+  const head = append(el("div", undefined, "sxs-head"), el("span", labels[0]), el("span", labels[1]));
+  return append(el("div", undefined, "sxs-wrap"), summary, append(el("div", undefined, "sxs-scroll"), head, grid));
+}
+
+function toggle(label, on, change) {
+  const item = button("", () => change(!on), "switch");
+  item.setAttribute("role", "switch");
+  item.setAttribute("aria-checked", String(on));
+  return append(item, el("span", undefined, "switch-track"), label);
+}
+
+/** A pre block whose "+ " and "− " lines are tinted green and red. */
+function changeLines(text) {
+  const pre = el("pre");
+  for (const line of text.split("\n")) pre.append(el("span", line, line.startsWith("+ ") ? "line-add" : line.startsWith("− ") ? "line-del" : ""), "\n");
+  return pre;
+}
 
 const cellText = (value) => (value === null ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value));
 const rowText = (row) => (Array.isArray(row) ? row.map(cellText).join(", ") : cellText(row));
@@ -352,7 +469,7 @@ async function selectRun(id, initialView) {
   const token = ++version;
   selected = id; record = null;
   view = initialView || (new URLSearchParams(location.search).get("view") === "impact" ? "differences" : "code");
-  caseFilter = "all"; diffSource = ""; diffCase = ""; targetCase = ""; mapPick = -1;
+  caseFilter = "all"; diffSource = ""; diffCase = ""; targetCase = ""; mapPick = -1; compareKey = "";
   setNotice();
   workspacePage("run-view");
   history.replaceState(null, "", `/?run=${id}`);
@@ -522,7 +639,7 @@ function stepNav(s) {
 /* ---------- step: code ---------- */
 
 function codePanel(kind, title, origin, code) {
-  const lines = code.trimEnd().split("\n").map((line, index) => append(el("span", undefined, "code-line"), el("b", index + 1), document.createTextNode(line)));
+  const lines = code.trimEnd().split("\n").map((line, index) => append(el("span", undefined, "code-line"), el("b", index + 1), highlight(line, kind)));
   const scroll = append(el("pre", undefined, "code-scroll"), ...lines);
   scroll.tabIndex = 0;
   scroll.setAttribute("aria-label", `${title} source`);
@@ -680,8 +797,8 @@ function differencesView(result) {
   for (const item of observed) {
     const block = spaced(append(el("div", undefined, "observation"), el("h3", item.label),
       append(el("div", undefined, "compare"),
-        append(el("div", undefined, "sql"), el("h4", "Original SQL"), el("pre", show(item.expected, item.table))),
-        append(el("div", undefined, "py"), el("h4", source.label), el("pre", show(item.actual, item.table))))), 16);
+        append(el("div", undefined, "sql"), el("h4", "Original SQL"), changeLines(show(item.expected, item.table))),
+        append(el("div", undefined, "py"), el("h4", source.label), changeLines(show(item.actual, item.table))))), 16);
     if (item.table) block.append(spaced(el("p", "+ row added, − row removed, compared with the starting data.", "hint"), 6));
     detail.append(block);
   }
@@ -703,8 +820,44 @@ function modelTable(calls) {
   ]));
 }
 
+/** Every version of the Python in order, and each neighbouring pair as a comparison. */
+function versionPairs(result) {
+  const versions = [
+    { key: "baseline", label: "One-shot translation", code: result.baseline.code },
+    ...result.attempts.map((attempt) => ({ key: `attempt-${attempt.number}`, label: `Attempt ${attempt.number}`, code: attempt.code })),
+  ];
+  const last = versions.at(-1);
+  if (result.candidate.code.trim() !== last.code.trim()) versions.push({ key: "current", label: `Current Python (revision ${result.revision})`, code: result.candidate.code });
+  const pairs = versions.slice(1).map((version, index) => ({ key: version.key, from: versions[index], to: version }));
+  if (versions.length > 2) pairs.push({ key: "overall", from: versions[0], to: versions.at(-1) });
+  return pairs;
+}
+
+function compareVersions(result) {
+  const pairs = versionPairs(result);
+  const changed = pairs.filter((pair) => pair.from.code.trim() !== pair.to.code.trim() && pair.key !== "overall");
+  const pair = pairs.find((item) => item.key === compareKey) || changed.at(-1) || pairs.at(-1);
+  const chooser = el("select");
+  chooser.id = "compare-pick";
+  chooser.setAttribute("aria-label", "Versions to compare");
+  for (const item of pairs) {
+    const option = el("option", item.key === "overall" ? `Whole journey: ${item.from.label} → ${item.to.label}` : `${item.from.label} → ${item.to.label}`);
+    option.value = item.key;
+    chooser.append(option);
+  }
+  chooser.value = pair.key;
+  chooser.style.width = "auto";
+  chooser.addEventListener("change", () => { compareKey = chooser.value; go("attempts", "#compare-pick"); });
+  const controls = append(el("div", undefined, "actions"), toggle("Show changes only", onlyChanges, (next) => { onlyChanges = next; compareKey = pair.key; go("attempts", ".switch"); }), chooser);
+  const section = append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "What changed in the Python"), controls),
+    spaced(diffView(pair.from.code, pair.to.code, [`Before: ${pair.from.label}`, `After: ${pair.to.label}`], onlyChanges), 0));
+  section.id = "compare";
+  return section;
+}
+
 function attemptsView(result) {
   const timeline = el("ol", undefined, "timeline");
+  const pairs = new Set(versionPairs(result).map((pair) => pair.key));
   for (const item of result.attempts) {
     const ok = item.parity.passed === item.parity.total;
     timeline.append(append(el("li"),
@@ -714,12 +867,16 @@ function attemptsView(result) {
         append(el("h3"), item.origin, chip(`${item.parity.passed} of ${item.parity.total} same`, ok ? "same" : "differ")),
         item.changes?.length ? spaced(el("p", item.changes.join(" ")), 4) : null,
         item.repair_error ? spaced(el("p", `Repair failed: ${item.repair_error}`), 4) : null,
-        spaced(disclosure("Show this version's Python", el("pre", item.code, "json")), 8))));
+        spaced(append(el("div", undefined, "actions"),
+          pairs.has(`attempt-${item.number}`) ? button(item.number === 1 ? "Compare with the one-shot translation" : `Compare with attempt ${item.number - 1}`,
+            () => { compareKey = `attempt-${item.number}`; go("attempts", "#compare-pick"); document.getElementById("compare")?.scrollIntoView({ block: "start" }); }, "button small", "diff") : null,
+          disclosure("Show this version's Python", el("pre", item.code, "json"))), 8))));
   }
   const intro = el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back to Gemini for a fix.", "hint");
   intro.style.marginBottom = "14px";
   return append(el("div", undefined, "stack"),
     append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "How the Python got here", el("span", String(result.attempts.length), "badge"))), intro, timeline),
+    compareVersions(result),
     panel("One-shot translation for comparison", el("p", `${result.baseline.origin}. Written in one go with no tests and no repair.`, "hint"), spaced(disclosure("Show its Python", el("pre", result.baseline.code, "json")), 8)),
     panel("Gemini calls", result.model_calls.length ? modelTable(result.model_calls) : el("p", "None. This run used the prepared translation.", "muted")));
 }
