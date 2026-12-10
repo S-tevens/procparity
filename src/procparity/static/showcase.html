@@ -3,24 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ProcParity — Live demonstration</title>
+<title>ProcParity: stage demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="/assets/styles.css">
 <link rel="stylesheet" href="/assets/showcase.css">
 <script type="module" src="/assets/showcase.js"></script>
 </head>
 <body class="showcase">
-<header class="top"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">⇄</span>ProcParity</a><a class="api-link" href="/">Migration workspace ↗</a></header>
-<main>
+<header class="bar">
+  <a href="/" class="brand" aria-label="ProcParity home">
+    <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+    <span class="brand-name">ProcParity</span>
+    <span class="brand-tag">CodeRED ’26, Niveus Solutions track</span>
+  </a>
+  <nav aria-label="Main"><a href="/">Open the workspace</a></nav>
+</header>
+<main id="main">
 <section class="hero">
-<p class="track">CodeRED ’26 · Niveus Solutions</p>
-<h1>Would you merge this migration?</h1>
-<p class="lede">The Python looks right. A half-cent fee exposes a different result. Run both versions on PostgreSQL fixtures and decide with the evidence in front of you.</p>
-<div class="actions"><button class="button primary" id="run">Run the rounding case</button><a class="button" href="/?new=gemini">Open Gemini run setup ↗</a><span id="progress" role="status">Authored baseline and repair · live PostgreSQL execution</span></div>
+  <h1>Would you merge this migration?</h1>
+  <p class="lede">The Python looks right. Charge a fee on 0.10 and the two versions disagree by a cent. ProcParity runs both on the same PostgreSQL data and shows the difference before anyone merges.</p>
+  <div class="actions">
+    <button class="button primary" id="run">Run the rounding case</button>
+    <a class="button" href="/?new=gemini">Try it with Gemini</a>
+  </div>
+  <p id="progress" role="status">Uses the prepared translation and a real PostgreSQL database. Takes a few seconds.</p>
 </section>
-<section id="results" class="stack" hidden aria-label="Execution evidence">
-<div id="comparison" class="proof-grid"></div>
-<div class="panel"><h2>Why it changed</h2><p class="subtitle">PostgreSQL rounds a numeric tie away from zero. The baseline used half-even rounding. The corrected Python uses Decimal with the same tie rule as the routine.</p></div>
-<div class="panel"><h2>Review decision</h2><p id="gate" class="subtitle"></p><div class="actions"><button class="button primary" id="accept" disabled>Accept this revision</button><a id="download" class="button" hidden>Download evidence bundle</a><a id="open-run" class="button" href="/">Inspect the full run</a></div></div>
+<section id="results" class="stack" hidden aria-label="What happened">
+  <h2>Fee charged on 0.10</h2>
+  <div id="comparison" class="proof-grid"></div>
+  <div class="panel"><h2>Why they differ</h2><p>PostgreSQL rounds a tie (0.005) away from zero, so it charges 0.01. The one-shot Python used Python's default rounding, which rounds ties to the even number, so it charged 0.00. The corrected Python uses Decimal with the same rule as PostgreSQL.</p></div>
+  <div class="panel"><h2>Decision</h2><p id="gate"></p><div class="actions"><button class="button primary" id="accept" disabled>Accept the corrected Python</button><a id="download" class="button" hidden>Download evidence</a><a id="open-run" class="button" href="/">See every test</a></div></div>
 </section>
 </main>
 </body>

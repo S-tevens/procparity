@@ -1,13 +1,18 @@
-.showcase { background: #eef4f5; }
-.showcase main { max-width: 1160px; }
-.hero { background: #142338; color: white; border-radius: 20px; padding: clamp(24px, 5vw, 64px); margin-bottom: 20px; }
-.hero h1 { max-width: 740px; font-size: clamp(40px, 7vw, 78px); letter-spacing: -.06em; }
-.track { margin-bottom: 14px; color: #9bdacb; font-weight: 650; }
-.lede { color: #d6e0ed; max-width: 600px; font-size: clamp(16px, 2vw, 21px); margin: 16px 0 22px; }
-#progress { color: #d6e0ed; }
+.showcase main { max-width: 1080px; margin: 0 auto; }
+.hero { padding: clamp(16px, 5vw, 56px) 0 clamp(24px, 4vw, 40px); border-bottom: 2px solid var(--ink); margin-bottom: 28px; }
+.hero h1 { font-size: clamp(2.4rem, 6.5vw, 4.6rem); line-height: 1.02; max-width: 16ch; letter-spacing: -0.02em; }
+.hero .lede { font-size: clamp(1.1rem, 1.8vw, 1.3rem); margin: 18px 0 24px; }
+#progress { margin-top: 14px; color: var(--ink-2); }
 .proof-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.proof-grid strong { display: block; font-size: clamp(30px, 5vw, 48px); letter-spacing: -.05em; }
-.proof-grid .mismatch { border-color: #dfa9a7; color: var(--red); }
-.proof-grid .match { border-color: #83bfb4; color: var(--accent-text); }
-#results .actions { margin-top: 12px; }
-@media (max-width: 575px) { .proof-grid { grid-template-columns: 1fr; } }
+.proof { border-radius: var(--radius); padding: 18px 20px; border: 1px solid var(--rule); background: var(--paper); border-top-width: 5px; }
+.proof.sql { border-top-color: var(--sql); }
+.proof.py.same { border-top-color: var(--same); }
+.proof.py.differ { border-top-color: var(--differ); }
+.proof h3 { font-size: 1rem; }
+.proof strong { display: block; font: 800 clamp(2.4rem, 5vw, 3.4rem)/1.1 var(--mono); margin: 8px 0 10px; }
+.proof.sql strong { color: var(--sql); }
+.proof.same strong { color: var(--same); }
+.proof.differ strong { color: var(--differ); }
+#results .panel p { max-width: 70ch; }
+#results .actions { margin-top: 14px; }
+@media (max-width: 640px) { .proof-grid { grid-template-columns: minmax(0, 1fr); } }

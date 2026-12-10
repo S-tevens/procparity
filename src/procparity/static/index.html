@@ -3,63 +3,107 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f6f8">
-  <title>ProcParity — Migration review</title>
+  <meta name="theme-color" content="#ffffff">
+  <title>ProcParity: check a SQL-to-Python migration</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" type="module"></script>
 </head>
-<body class="workspace">
-  <header class="top">
-    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">⇄</span>ProcParity</a>
-    <nav class="workspace-nav" aria-label="Workspace">
-      <button id="overview-nav" type="button">Overview</button>
-      <button id="migration-nav" type="button">New migration</button>
-      <a href="/assets/showcase.html">Live demo ↗</a>
-      <a href="/docs" target="_blank" rel="noopener">API docs ↗</a>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="/" class="brand" aria-label="ProcParity home">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+      <span class="brand-name">ProcParity</span>
+      <span class="brand-tag">Does the Python do what the SQL did?</span>
+    </a>
+    <nav aria-label="Main">
+      <button id="overview-nav" type="button">All runs</button>
+      <button id="migration-nav" type="button">New check</button>
+      <a href="/showcase">Stage demo</a>
+      <a href="/docs" target="_blank" rel="noopener">API docs</a>
     </nav>
   </header>
   <div class="layout">
-    <aside class="sidebar">
-      <div class="sidebar-heading"><h2>Runs</h2><button id="new" class="button small" type="button">+ New run</button></div>
-      <nav id="runs" aria-label="Migration runs"></nav>
+    <aside class="runs-pane" aria-label="Your runs">
+      <div class="runs-pane-head"><h2>Your runs</h2><button id="new" class="button small" type="button">New check</button></div>
+      <nav id="runs" aria-label="Runs"></nav>
     </aside>
     <main id="main" tabindex="-1">
       <div id="notice" role="alert" hidden></div>
-      <section id="overview" hidden>
-        <div class="overview-heading"><div class="intro"><h1>Migration overview</h1><p>Track verification runs and inspect their release evidence.</p></div><button type="button" class="button primary" id="overview-new">+ New migration</button></div>
-        <div id="overview-grid" class="overview-grid"></div>
-      </section>
-      <section id="setup" hidden>
-        <div class="intro"><h1>Start a migration</h1><p>Compare a PostgreSQL routine with a Python implementation, then review the executed evidence.</p></div>
-        <div class="segmented" aria-label="Fixture source">
-          <button id="samples-tab" class="is-active" type="button" aria-pressed="true">Sample library</button>
-          <button id="upload-tab" type="button" aria-pressed="false">Upload SQL</button>
+
+      <section id="overview" hidden aria-labelledby="home-title">
+        <div class="home-head">
+          <div>
+            <h1 id="home-title">Does the Python do what the SQL did?</h1>
+            <p class="lede">ProcParity runs a PostgreSQL routine and its Python translation on the same inputs and the same starting data, then shows you every place they disagree before you accept the change.</p>
+          </div>
+          <button type="button" class="button primary" id="overview-new">Start a new check</button>
         </div>
+        <ol class="how">
+          <li><strong>Pick a routine</strong><p>Use a sample or upload your own PL/pgSQL with its schema and seed data.</p></li>
+          <li><strong>Both versions run</strong><p>Each test runs the SQL and the Python on a fresh copy of the database. Gemini writes the Python and repairs it when results differ.</p></li>
+          <li><strong>You decide</strong><p>See which tests match, including tests kept back until the Python was finished, then accept or reject it.</p></li>
+        </ol>
+        <div class="section-title"><h2>Recent runs</h2></div>
+        <div id="overview-grid"></div>
+      </section>
+
+      <section id="setup" hidden aria-labelledby="setup-title">
+        <h1 id="setup-title">New check</h1>
+        <p class="lede">Choose a routine and who writes its Python. ProcParity runs both versions and reports every difference.</p>
         <form id="create">
-          <fieldset id="sample-field">
-            <legend>Select a sample</legend>
-            <div id="sample-grid" class="sample-grid"></div>
-          </fieldset>
-          <fieldset id="upload-field" hidden disabled>
-            <legend>PostgreSQL fixture</legend>
-            <label>Name <input id="title" required maxlength="120" placeholder="e.g. Invoice eligibility"></label>
-            <div class="upload-grid">
-              <label>Routine SQL <input id="source-file" type="file" accept=".sql,text/plain"><textarea id="source" required spellcheck="false" rows="7" placeholder="CREATE FUNCTION …"></textarea></label>
-              <label>Schema SQL <input id="schema-file" type="file" accept=".sql,text/plain"><textarea id="schema" spellcheck="false" rows="7" placeholder="CREATE TABLE …"></textarea></label>
-              <label>Seed SQL <input id="seed-file" type="file" accept=".sql,text/plain"><textarea id="seed" spellcheck="false" rows="7" placeholder="INSERT INTO …"></textarea></label>
+          <fieldset class="setup-step">
+            <legend><span class="step-no" aria-hidden="true">1</span>Routine to migrate</legend>
+            <div class="source-switch" role="group" aria-label="Where the routine comes from">
+              <button id="samples-tab" type="button" aria-pressed="true">Use a sample</button>
+              <button id="upload-tab" type="button" aria-pressed="false">Upload my own</button>
             </div>
-            <label class="check"><input id="ordered" type="checkbox"> The routine guarantees result row order</label>
+            <div id="sample-field">
+              <div id="sample-grid"></div>
+            </div>
+            <div id="upload-field" hidden>
+              <label class="field">Name <input id="title" maxlength="120" placeholder="For example: Invoice eligibility"></label>
+              <div class="upload-grid">
+                <label class="field">Routine <span class="hint">One CREATE FUNCTION or CREATE PROCEDURE</span><input id="source-file" type="file" accept=".sql,text/plain"><textarea id="source" spellcheck="false" rows="8" placeholder="CREATE FUNCTION …"></textarea></label>
+                <label class="field">Tables <span class="hint">CREATE TABLE statements it needs</span><input id="schema-file" type="file" accept=".sql,text/plain"><textarea id="schema" spellcheck="false" rows="8" placeholder="CREATE TABLE …"></textarea></label>
+                <label class="field">Starting data <span class="hint">INSERT statements, public or synthetic data only</span><input id="seed-file" type="file" accept=".sql,text/plain"><textarea id="seed" spellcheck="false" rows="8" placeholder="INSERT INTO …"></textarea></label>
+              </div>
+              <label class="check"><input id="ordered" type="checkbox"><span>Row order matters<span class="hint">Tick this if the routine returns rows with ORDER BY. Otherwise rows are compared in any order.</span></span></label>
+            </div>
           </fieldset>
-          <section class="settings panel">
-            <label>Migration owner <input id="owner" maxlength="120" placeholder="e.g. Priya Shah"></label>
-            <label>Change ticket <input id="change-ticket" maxlength="80" placeholder="e.g. MIG-247"></label>
-            <label>Migration mode <select id="mode"><option value="demo">Authored demo · no credentials</option><option value="gemini">Gemini migration</option></select></label>
-            <label class="check"><input id="mutations" type="checkbox" checked> Run mutation checks</label>
-            <details><summary>Add your own test inputs</summary><label>JSON array of cases<textarea id="inputs" rows="3" spellcheck="false" placeholder='[{"args": ["0.10"], "purpose": "Half-cent rounding"}]'></textarea></label></details>
-          </section>
-          <div class="form-tail"><p id="mode-help"></p><button type="submit" id="start" class="button primary">Run migration <span aria-hidden="true">→</span></button></div>
+
+          <fieldset class="setup-step">
+            <legend><span class="step-no" aria-hidden="true">2</span>Who writes the Python?</legend>
+            <div class="choice-grid wide">
+              <label class="choice"><input type="radio" name="mode" value="gemini" id="mode-gemini"><strong>Gemini</strong><p id="gemini-note">Translates, writes tests and repairs failures. Your SQL and data are sent to Google.</p></label>
+              <label class="choice"><input type="radio" name="mode" value="demo" id="mode-demo" checked><strong>Prepared translation</strong><p>Hand-written Python for the samples, so you can see the checks without an API key.</p></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="setup-step">
+            <legend><span class="step-no" aria-hidden="true">3</span>Optional details</legend>
+            <div class="extras">
+              <div class="extras-row">
+                <label class="field">Migration owner <input id="owner" maxlength="120" placeholder="For example: Priya Shah"></label>
+                <label class="field">Change ticket <input id="change-ticket" maxlength="80" placeholder="For example: MIG-247"></label>
+              </div>
+              <label class="check"><input id="mutations" type="checkbox" checked><span>Check the tests can catch bugs<span class="hint">Plants small bugs in the Python and counts how many the tests catch. Adds a little time.</span></span></label>
+              <details><summary>Add your own test inputs</summary>
+                <label class="field">Test inputs as JSON <span class="hint">A list of cases. Each has the arguments in order and a short purpose.</span><textarea id="inputs" rows="3" spellcheck="false" placeholder='[{"args": ["0.10"], "purpose": "Half-cent rounding"}]'></textarea></label>
+              </details>
+            </div>
+          </fieldset>
+
+          <div class="submit-row">
+            <button type="submit" id="start" class="button primary">Run check</button>
+            <p id="mode-help" aria-live="polite"></p>
+          </div>
         </form>
       </section>
+
       <section id="run-view" hidden aria-live="polite"></section>
     </main>
   </div>
