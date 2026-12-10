@@ -170,3 +170,55 @@ def test_live_release_gate_checks_owner_note_and_bundle(tmp_path):
         assert manifest["change"]["ticket"] == "MIG-247"
         assert all(sha256(archive.read(name)).hexdigest() == digest
                    for name, digest in manifest["sha256"].items())
+
+
+def test_gemini_falls_back_to_next_key_on_quota_and_overload(monkeypatch):
+    from types import SimpleNamespace
+
+    from pydantic import BaseModel
+
+    from procparity import models
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key-one")
+    monkeypatch.setenv("GEMINI_API_KEYS", "key-two, key-one ,key-three")
+    monkeypatch.setenv("GEMINI_MODEL", "test-model")
+    monkeypatch.setattr(models.time, "sleep", lambda seconds: None)
+    assert models.api_keys() == ["key-one", "key-two", "key-three"]
+
+    class Answer(BaseModel):
+        value: int
+
+    class HttpError(Exception):
+        def __init__(self, code):
+            self.code = code
+
+    calls = []
+
+    def client(name, outcome):
+        def generate_content(**kwargs):
+            calls.append(name)
+            if isinstance(outcome, int):
+                raise HttpError(outcome)
+            return SimpleNamespace(text=outcome, model_version=None, usage_metadata=None)
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content), close=lambda: None)
+
+    log = []
+    gemini = models.Gemini.__new__(models.Gemini)
+    gemini.types = SimpleNamespace(GenerateContentConfig=lambda **kwargs: kwargs)
+    gemini.log, gemini.main, gemini.fast, gemini.slot = log.append, "test-model", "test-model", 0
+    gemini.clients = [client("one", 429), client("two", 503), client("three", '{"value": 7}')]
+
+    assert gemini.ask("stage", "", {}, Answer).value == 7
+    assert calls == ["one", "two", "three"]
+    assert [entry["key_slot"] for entry in log] == [1, 2, 3]
+    assert all("key-" not in json.dumps(entry) for entry in log)
+
+    # The working key stays selected for the next call.
+    assert gemini.ask("stage", "", {}, Answer).value == 7
+    assert calls[-1] == "three"
+
+    # Every key failing ends in a bounded ModelFailure.
+    gemini.clients = [client("one", 429), client("two", 503), client("three", 504)]
+    gemini.slot = 0
+    with pytest.raises(models.ModelFailure, match="HTTP"):
+        gemini.ask("stage", "", {}, Answer)

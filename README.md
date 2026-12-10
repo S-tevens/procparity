@@ -262,6 +262,7 @@ All settings come from environment variables. Copy [`.env.example`](.env.example
 | Variable | Purpose | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | API key for live Gemini Developer API calls | unset |
+| `GEMINI_API_KEYS` | Optional comma-separated fallback keys. On quota (429), overload or timeout (5xx) or auth errors the client moves to the next key; run logs record the key slot, never the key | unset |
 | `GEMINI_MODEL` | Model used for live translation and repair | unset |
 | `GEMINI_MODEL_FAST` | Model used for summaries, test generation and review notes | `GEMINI_MODEL` |
 | `USE_VERTEX` | `true` to use Vertex AI instead of the Gemini API | `false` |
