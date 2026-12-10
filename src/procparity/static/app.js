@@ -33,6 +33,7 @@ const ICONS = {
   download: "M12 4v12M6 11l6 6 6-6M5 20h14",
   database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  arrowIn: "M4 12h12M11 7l5 5-5 5M20 5v14",
   copy: "M9 9h10v10H9zM5 15V5h10",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
   bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
@@ -605,7 +606,7 @@ function renderRun() {
   if (["queued", "running", "editing"].includes(record.state)) { container.append(progressView()); return; }
   if (!result) { container.append(failedView()); return; }
 
-  const mainColumn = append(el("div", undefined, "stack"), verdictBlock(result, s),
+  const mainColumn = append(el("div", undefined, "stack"), verdictBlock(result, s), statCards(result, s),
     append(el("div", undefined, "view-head"), stepNav(s)), views[view](result, s));
   container.append(append(el("div", undefined, "run-grid"), mainColumn, sideColumn(result, s)));
 }
@@ -715,12 +716,70 @@ function codePanel(kind, title, origin, code) {
   return { node: append(el("section", undefined, `panel code-panel ${kind}`), append(el("div", undefined, "code-head"), append(el("h3"), icon(kind === "sql" ? "database" : "code"), title), el("span", origin, `who ${kind}`)), scroll), lines, scroll };
 }
 
+/* ---------- stat cards (ref: overview counters with segmented bars) ---------- */
+
+function statCard(title, big, unit, segments, caption) {
+  const bar = el("div", undefined, "segbar");
+  bar.setAttribute("aria-hidden", "true");
+  for (const [kind, weight] of segments.filter(([, w]) => w > 0)) { const seg = el("span", undefined, kind); seg.style.flexGrow = String(weight); bar.append(seg); }
+  return append(el("section", undefined, "stat"), el("h3", title),
+    append(el("div", undefined, "stat-box"), append(el("p", undefined, "stat-big"), el("strong", String(big)), el("span", unit)), bar, caption));
+}
+
+function statCards(result, s) {
+  const tests = statCard("Tests", `${s.tests.length - s.differing.length}/${s.tests.length}`, "same as the SQL",
+    s.tests.map((row) => [row.passed ? "same" : "differ", 1]),
+    el("p", `${s.seen.length} used while writing, ${s.unseen.length} kept back`, "stat-note"));
+  const journey = lineDiff(result.baseline.code, result.candidate.code);
+  const changes = statCard("Python changes", result.attempts.length, result.attempts.length === 1 ? "version" : "versions",
+    journey.added || journey.removed ? [["add", journey.added], ["del", journey.removed]] : [["plain", 1]],
+    append(el("p", undefined, "stat-note"), el("span", `+${journey.added}`, "plus"), " ", el("span", `−${journey.removed}`, "minus"), " lines since the one-shot translation"));
+  const required = result.flags.filter((flag) => flag.required).length;
+  const uncovered = result.coverage.total ? result.coverage.uncovered.length : 0;
+  const surviving = result.mutation?.total ? result.mutation.total - result.mutation.killed : 0;
+  const review = required + uncovered + surviving;
+  const findings = statCard("Findings", s.differing.length + review, s.differing.length + review === 1 ? "finding" : "findings",
+    s.differing.length + review ? [["differ", s.differing.length], ["wait", review]] : [["same", 1]],
+    s.differing.length + review
+      ? append(el("p", undefined, "stat-note"), s.differing.length ? el("span", `${s.differing.length} must fix `, "minus") : null, review ? el("span", `${review} to review`, "warn") : null)
+      : el("p", "Nothing to fix or review", "stat-note"));
+  findings.title = `${required} warnings, ${uncovered} SQL branches not reached, ${surviving} planted bugs not caught`;
+  return append(el("div", undefined, "stats"), tests, changes, findings);
+}
+
+/* ---------- what the routine touches (ref: architecture impact map) ---------- */
+
+const PARAM_MODES = { o: ", returned as output", out: ", returned as output", b: ", input and output", inout: ", input and output" };
+
+function touchMap(result) {
+  const it = result.interpretation;
+  const fromSchema = [...(result.fixture.schema || "").matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/gi)].map((match) => match[1].replace(/"/g, "").split(".").pop());
+  const changed = new Set();
+  for (const row of result.tests) for (const name of Object.keys(row.expected?.changes || {})) changed.add(name.split(".").pop());
+  const tables = [...new Set([...fromSchema, ...it.reads, ...it.writes, ...changed])];
+  const node = (iconName, title, sub, ...extra) => append(el("div", undefined, "node"), append(el("div", undefined, "node-head"), icon(iconName), el("strong", title)), sub ? el("p", sub) : null, ...extra);
+  const badge = (text, kind) => append(el("span", undefined, `node-badge ${kind}`), el("span", undefined, `dot ${kind}`), text);
+  const edge = (label) => append(el("div", undefined, "edge"), el("span", label), el("i"));
+
+  const inputs = append(el("div", undefined, "lane"), el("h4", "Inputs"),
+    ...(result.routine.params.length ? result.routine.params.map((param) => node("arrowIn", param.name, `${param.type}${PARAM_MODES[String(param.mode || "").toLowerCase()] || ""}`))
+      : [node("arrowIn", "No arguments", "Called with nothing")]));
+  const routine = append(el("div", undefined, "lane"), el("h4", "Routine"),
+    node("database", result.routine.name, `Returns ${result.routine.returns || "nothing"}`, append(el("div", undefined, "node-foot"), el("span", "PL/pgSQL", "who sql"), el("span", "→"), el("span", "Python", "who py"))));
+  const tableNodes = tables.length ? tables.map((name) => {
+    const roles = [it.reads.includes(name) ? "reads" : "", it.writes.includes(name) ? "writes" : ""].filter(Boolean).join(" and ");
+    return node("layers", name, roles ? `The routine ${roles} it` : "Defined in the starting tables",
+      append(el("div", undefined, "node-foot"), changed.has(name) ? badge("Changed by the tests", "wait") : badge("Not changed", "plain")));
+  }) : [node("layers", "No tables", "The routine only computes a value")];
+  const map = append(el("div", undefined, "touch"), inputs, edge("called with"), routine, edge(changed.size ? "reads and changes" : "reads"), append(el("div", undefined, "lane"), el("h4", "Tables"), ...tableNodes));
+  return append(el("div", undefined, "touch-wrap"), append(el("div", undefined, "touch-head"), el("h3", "What it touches"),
+    append(el("div", undefined, "touch-legend"), badge("Changed by the tests", "wait"), badge("Not changed", "plain"))), map);
+}
+
 function codeView(result) {
   const it = result.interpretation;
   const summary = panel("What this routine does", el("p", it.summary));
-  const facts = spaced(el("dl", undefined, "facts"));
-  for (const [term, value] of [["Reads tables", it.reads.join(", ") || "Not listed"], ["Writes tables", it.writes.join(", ") || "Not listed"]]) facts.append(el("dt", term), el("dd", value));
-  summary.append(facts);
+  summary.append(spaced(touchMap(result), 14));
   if (it.risks?.length) summary.append(spaced(el("h3", "Things that often go wrong when translating it")), spaced(append(el("ul", undefined, "risk-list"), ...it.risks.map((risk) => el("li", risk))), 6));
   summary.append(spaced(el("p", `Summary source: ${result.interpretation_origin}. Treat it as a guide; the test results are the evidence.`, "hint")));
 
@@ -1026,7 +1085,10 @@ function decisionView(result, s) {
   const note = el("textarea"); note.rows = 2; note.maxLength = 1000; note.id = "decision-note";
   const editor = el("textarea"); editor.rows = 16; editor.spellcheck = false; editor.value = result.candidate.code; editor.id = "editor";
 
-  const gate = spaced(el("ul", undefined, "gate"), 8);
+  const gate = el("ul", undefined, "gate");
+  const blockerHead = el("summary");
+  const blockers = append(el("details", undefined, "blockers"), blockerHead, gate);
+  blockers.open = true;
   const conditions = () => [
     [s.differing.length === 0, s.differing.length ? `${plural(s.differing.length, "test")} still ${s.differing.length === 1 ? "differs" : "differ"} from the SQL` : "Every test gives the same result as the SQL"],
     [s.unseen.length > 0, s.unseen.length ? `${plural(s.unseen.length, "test")} kept back until the end also ran` : "No tests were kept back until the end"],
@@ -1043,6 +1105,9 @@ function decisionView(result, s) {
   const update = () => {
     const list = conditions();
     gate.replaceChildren(...list.map(([ok, text]) => append(el("li", undefined, ok ? "ok" : "no"), icon(ok ? "checkCircle" : "xCircle"), el("span", text))));
+    const open = list.filter(([ok]) => !ok).length;
+    blockerHead.replaceChildren(el("span", open ? `${plural(open, "blocker")} to act on before accepting` : "Nothing blocks accepting"),
+      el("span", open ? "Blocks accept" : "Ready to accept", `pill ${open ? "differ" : "same"}`));
     accept.disabled = !list.every(([ok]) => ok);
     reject.disabled = !reviewer.value.trim();
   };
@@ -1062,7 +1127,7 @@ function decisionView(result, s) {
           const link = append(el("a", undefined, "button"), icon("download"), label); link.href = `/api/runs/${record.id}/export?format=${format}`; return link;
         }))));
   } else {
-    decide.append(spaced(el("p", "Accept is available when all of these are true:", "hint"), s.decision ? 12 : 0), gate);
+    decide.append(spaced(blockers, s.decision ? 12 : 0));
     if (result.flags.length) decide.append(spaced(el("h3", "Warnings"), 6), spaced(flagList, 8));
     if (result.review_notes.length) decide.append(spaced(disclosure("Gemini's notes for the reviewer", ...result.review_notes.map((item) => el("p", item)))));
     if (result.review_notes_error) decide.append(spaced(el("p", result.review_notes_error, "hint")));
