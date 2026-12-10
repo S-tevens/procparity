@@ -1,18 +1,21 @@
-.showcase main { max-width: 1080px; margin: 0 auto; }
-.hero { padding: clamp(16px, 5vw, 56px) 0 clamp(24px, 4vw, 40px); border-bottom: 2px solid var(--ink); margin-bottom: 28px; }
-.hero h1 { font-size: clamp(2.4rem, 6.5vw, 4.6rem); line-height: 1.02; max-width: 16ch; letter-spacing: -0.02em; }
-.hero .lede { font-size: clamp(1.1rem, 1.8vw, 1.3rem); margin: 18px 0 24px; }
-#progress { margin-top: 14px; color: var(--ink-2); }
+.showcase main { max-width: 1080px; padding-top: clamp(24px, 5vw, 64px); }
+.hero { padding-bottom: clamp(24px, 4vw, 40px); border-bottom: 1px solid var(--line); margin-bottom: 28px; }
+.hero h1 { font-size: clamp(2.4rem, 6vw, 4.4rem); line-height: 1.02; max-width: 15ch; letter-spacing: -0.035em; }
+.hero .lede { font-size: clamp(1rem, 1.6vw, 1.2rem); margin: 18px 0 26px; }
+#progress { margin-top: 14px; color: var(--muted); }
+#results > h2 { font-size: 18px; }
 .proof-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.proof { border-radius: var(--radius); padding: 18px 20px; border: 1px solid var(--rule); background: var(--paper); border-top-width: 5px; }
-.proof.sql { border-top-color: var(--sql); }
-.proof.py.same { border-top-color: var(--same); }
-.proof.py.differ { border-top-color: var(--differ); }
-.proof h3 { font-size: 1rem; }
-.proof strong { display: block; font: 800 clamp(2.4rem, 5vw, 3.4rem)/1.1 var(--mono); margin: 8px 0 10px; }
+.proof { border-radius: var(--r-panel); padding: 18px 20px; border: 1px solid var(--line); background: var(--panel); position: relative; overflow: hidden; }
+.proof::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--faint); }
+.proof.sql::before { background: var(--sql); }
+.proof.py.same::before { background: var(--same); }
+.proof.py.differ::before { background: var(--differ); }
+.proof h3 { font-size: 14px; font-weight: 500; color: var(--muted); }
+.proof strong { display: block; font: 600 clamp(2.4rem, 5vw, 3.4rem)/1.1 var(--mono); margin: 10px 0; letter-spacing: -0.02em; }
 .proof.sql strong { color: var(--sql); }
 .proof.same strong { color: var(--same); }
 .proof.differ strong { color: var(--differ); }
 #results .panel p { max-width: 70ch; }
+#results .panel h2 { margin-bottom: 8px; }
 #results .actions { margin-top: 14px; }
-@media (max-width: 640px) { .proof-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .proof-grid { grid-template-columns: minmax(0, 1fr); } }

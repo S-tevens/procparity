@@ -9,6 +9,45 @@ const el = (tag, text, className) => {
 };
 const append = (parent, ...children) => { parent.append(...children.filter((child) => child !== null && child !== undefined && child !== false)); return parent; };
 
+/* ---------- icons (simple 24px strokes) ---------- */
+const ICONS = {
+  list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  plus: "M12 5v14M5 12h14",
+  play: "M7 4.5v15l12-7.5z",
+  book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16M8 7h7",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  checkCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6",
+  xCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6",
+  alert: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5v5.5M12 16.5h.01",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  circle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  chevron: "M9 6l6 6-6 6",
+  close: "M6 6l12 12M18 6L6 18",
+  code: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14",
+  flask: "M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4A1.5 1.5 0 0 0 19 19l-5-10V3",
+  diff: "M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 21V9M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
+  gavel: "M14 4l6 6M11 7l6 6M8 10l5 5-8 8-5-5zM13 3l8 8",
+  sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
+  download: "M12 4v12M6 11l6 6 6-6M5 20h14",
+  database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name] || ICONS.circle);
+  svg.append(path);
+  return svg;
+}
+const STATE_ICON = { same: "checkCircle", differ: "xCircle", wait: "alert", plain: "clock" };
+
+/* ---------- state ---------- */
 let config;
 let selected = null;
 let record = null;
@@ -22,13 +61,17 @@ let diffSource = "";
 let diffCase = "";
 let targetCase = "";
 let mapPick = -1;
+let runs = [];
+let page = "overview";
+const runDetails = new Map();
+const lastState = new Map();
 
 const STEPS = [
-  ["code", "Code side by side"],
-  ["tests", "Tests"],
-  ["differences", "Differences"],
-  ["attempts", "How it got here"],
-  ["decision", "Decision"],
+  ["code", "Code", "code"],
+  ["tests", "Tests", "flask"],
+  ["differences", "Differences", "diff"],
+  ["attempts", "How it got here", "history"],
+  ["decision", "Decision", "gavel"],
 ];
 
 // Pipeline stages in order, with plain names. Server stage strings start with these prefixes.
@@ -45,8 +88,10 @@ const PROGRESS = [
 /* ---------- small helpers ---------- */
 
 function setNotice(message = "") {
-  $("notice").textContent = message;
-  $("notice").hidden = !message;
+  const box = $("notice");
+  box.replaceChildren();
+  if (message) box.append(icon("alert"), el("span", message));
+  box.hidden = !message;
 }
 
 async function api(path, options = {}) {
@@ -62,15 +107,19 @@ async function api(path, options = {}) {
   return data;
 }
 
-function button(text, click, className = "button") {
-  const item = el("button", text, className);
+function button(text, click, className = "button", iconName) {
+  const item = el("button", undefined, className);
   item.type = "button";
+  if (iconName) item.append(icon(iconName));
+  if (text) item.append(text);
   item.addEventListener("click", click);
   return item;
 }
 
-function status(text, kind) { return el("span", text, `status ${kind}`); }
+function chip(text, kind, iconName = STATE_ICON[kind]) { return append(el("span", undefined, `chip ${kind}`), iconName ? icon(iconName) : null, text); }
+function state(text, kind) { return append(el("span", undefined, `state ${kind}`), icon(STATE_ICON[kind]), text); }
 function plural(count, word, many = `${word}s`) { return `${count} ${count === 1 ? word : many}`; }
+function spaced(node, top = 12) { node.style.marginTop = `${top}px`; return node; }
 
 function when(iso) {
   if (!iso) return "";
@@ -98,9 +147,12 @@ function table(headings, rows, className = "") {
 function panel(title, ...children) {
   return append(el("section", undefined, "panel"), title ? el("h2", title) : null, ...children);
 }
-
 function json(value) { return el("pre", JSON.stringify(value, null, 2), "json"); }
 function disclosure(title, ...children) { return append(el("details"), el("summary", title), ...children); }
+
+const cellText = (value) => (value === null ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value));
+const rowText = (row) => (Array.isArray(row) ? row.map(cellText).join(", ") : cellText(row));
+const isRows = (value) => Array.isArray(value) && value.every(Array.isArray);
 
 /** Plain-language rendering of one observed outcome (what a routine returned or did). */
 function outcome(obs) {
@@ -122,9 +174,34 @@ function args(row) { return row.args.map((value) => (value === null ? "NULL" : J
 
 function whoWrote(origin) {
   if (!origin) return "Python";
-  if (/human|edit/i.test(origin)) return "Python, edited by a reviewer";
-  if (/gemini/i.test(origin)) return "Python by Gemini";
-  return "Python, prepared for the demo";
+  if (/human|edit/i.test(origin)) return "Edited by a reviewer";
+  if (/gemini/i.test(origin)) return "Written by Gemini";
+  return "Prepared for the demo";
+}
+
+/* ---------- notifications ---------- */
+
+function notify({ kind = "info", title, text, actionLabel, action, sticky = false }) {
+  const glyphs = { same: "check", differ: "close", wait: "alert", info: "sparkle" };
+  const toast = el("div", undefined, `toast ${kind}`);
+  toast.setAttribute("role", kind === "differ" ? "alert" : "status");
+  const close = () => toast.remove();
+  const actions = el("div", undefined, "toast-actions");
+  if (action) {
+    const go = button("", () => { close(); action(); }, "round", "check");
+    go.setAttribute("aria-label", actionLabel || "Open");
+    go.title = actionLabel || "Open";
+    actions.append(go);
+  }
+  const dismiss = button("", close, "round quiet", "close");
+  dismiss.setAttribute("aria-label", "Dismiss notification");
+  dismiss.title = "Dismiss";
+  actions.append(dismiss);
+  append(toast, append(el("span", undefined, "glyph"), icon(glyphs[kind] || "sparkle")),
+    append(el("div"), el("strong", title), text ? el("p", text) : null), actions);
+  $("toasts").append(toast);
+  while ($("toasts").children.length > 3) $("toasts").firstElementChild.remove();
+  if (!sticky) setTimeout(close, 7000);
 }
 
 /* ---------- verdict logic (one place, used everywhere) ---------- */
@@ -151,20 +228,22 @@ function summarize(result) {
 }
 
 function runStatus(run) {
+  const detail = runDetails.get(run.id);
+  if (detail) {
+    if (detail.decision?.action === "accept") return ["Accepted", "same"];
+    if (detail.decision?.action === "reject") return ["Rejected", "differ"];
+    return [detail.word, detail.kind];
+  }
   if (run.state === "failed") return ["Run failed", "differ"];
   if (run.state !== "complete") return ["Running", "wait"];
   return ["Finished", "plain"];
 }
 
-/* ---------- the test tape ---------- */
+/* ---------- the test strip ---------- */
 
 function tape(result, { mini = false, onPick } = {}) {
   const wrap = el("div", undefined, `tape${mini ? " mini" : ""}`);
-  const groups = [
-    ["A", "Tests used while the Python was written"],
-    ["B", "Tests kept back until the end"],
-  ];
-  for (const [group, label] of groups) {
+  for (const [group, label] of [["A", "Used while the Python was written"], ["B", "Kept back until the end"]]) {
     const rows = result.tests.filter((row) => row.group === group);
     if (!rows.length) continue;
     const cells = el("div", undefined, "tape-cells");
@@ -176,17 +255,27 @@ function tape(result, { mini = false, onPick } = {}) {
       if (!onPick) cell.setAttribute("role", "img");
       cells.append(cell);
     }
-    const block = append(el("div", undefined, "tape-group"), mini ? null : el("span", `${label} (${rows.filter((r) => r.passed).length} of ${rows.length} same)`, "tape-label"), cells);
-    wrap.append(block);
+    wrap.append(append(el("div", undefined, "tape-group"), mini ? null : el("span", `${label}: ${rows.filter((r) => r.passed).length} of ${rows.length} same`, "tape-label"), cells));
   }
   return wrap;
 }
 
 /* ---------- navigation ---------- */
 
-function workspacePage(page) {
-  for (const id of ["setup", "overview", "run-view"]) $(id).hidden = id !== page;
-  for (const [id, active] of [["overview-nav", page === "overview"], ["migration-nav", page === "setup"]]) {
+function crumbs(...items) {
+  const nav = $("crumbs");
+  nav.replaceChildren();
+  items.forEach((item, index) => {
+    if (index) nav.append(icon("chevron"));
+    if (typeof item === "string") { const span = el("span", item); if (index === items.length - 1) span.setAttribute("aria-current", "page"); nav.append(span); }
+    else nav.append(button(item[0], item[1], ""));
+  });
+}
+
+function workspacePage(next) {
+  page = next;
+  for (const id of ["setup", "overview", "run-view"]) $(id).hidden = id !== next;
+  for (const [id, active] of [["overview-nav", next === "overview"], ["migration-nav", next === "setup"]]) {
     if (active) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
   }
 }
@@ -195,6 +284,7 @@ function leaveRun() { clearTimeout(pollTimer); version++; selected = null; recor
 
 function showOverview(focus = false) {
   leaveRun(); workspacePage("overview"); setNotice();
+  crumbs("All runs");
   history.replaceState(null, "", "/");
   if (focus) $("main").focus();
   refreshList().catch((error) => setNotice(error.message));
@@ -202,57 +292,57 @@ function showOverview(focus = false) {
 
 function showSetup(focus = false) {
   leaveRun(); workspacePage("setup"); setNotice();
+  crumbs(["All runs", () => showOverview(true)], "New check");
   history.replaceState(null, "", "/?new=1");
   if (focus) $("main").focus();
   refreshList().catch((error) => setNotice(error.message));
 }
 
-const runDetails = new Map();
-
 async function refreshList() {
-  const runs = await api("/api/runs");
-  renderRunLinks(runs);
-  if (!$("overview").hidden) renderOverview(runs);
+  runs = await api("/api/runs");
+  $("run-count").textContent = runs.length || "";
+  renderRunLinks();
+  if (page === "overview") renderOverview();
 }
 
-function renderRunLinks(runs) {
+function renderRunLinks() {
+  const query = $("run-search").value.trim().toLowerCase();
+  const shown = runs.filter((run) => !query || run.title.toLowerCase().includes(query));
   $("runs").replaceChildren();
   if (!runs.length) $("runs").append(el("p", "No runs yet. Start a check to see it here.", "empty-history"));
-  for (const run of runs) {
-    const [label] = runStatus(run);
-    const detail = runDetails.get(run.id);
-    const verdict = detail ? detail.word : label;
+  else if (!shown.length) $("runs").append(el("p", `No runs named “${query}”.`, "empty-history"));
+  for (const run of shown) {
+    const [label, kind] = runStatus(run);
     const item = el("button", undefined, "run-link");
     item.type = "button";
     if (run.id === selected) item.setAttribute("aria-current", "true");
     item.addEventListener("click", () => selectRun(run.id));
-    append(item, el("strong", run.title), el("small", `${verdict} · ${run.mode === "demo" ? "Prepared" : "Gemini"} · ${when(run.created)}`));
+    append(item, el("span", undefined, `dot ${kind}`), el("strong", run.title), el("small", `${label} · ${run.mode === "demo" ? "Prepared" : "Gemini"} · ${when(run.created)}`));
     $("runs").append(item);
   }
 }
 
-async function renderOverview(runs) {
+async function renderOverview() {
   const host = $("overview-grid");
   if (!runs.length) {
     host.replaceChildren(append(el("div", undefined, "empty-state"),
       el("strong", "No runs yet"),
       el("p", "Start with the Half-cent fee sample: its Python looks right but rounds differently from PostgreSQL.", "muted"),
-      button("Start a new check", () => showSetup(true), "button primary")));
+      button("Start a new check", () => showSetup(true), "button primary", "plus")));
     return;
   }
-  // Fetch details of the most recent completed runs so the table can show the verdict.
   await Promise.all(runs.slice(0, 12).filter((run) => run.state === "complete" && !runDetails.has(run.id)).map(async (run) => {
     try { const full = await api(`/api/runs/${run.id}`); if (full.result) runDetails.set(run.id, { ...summarize(full.result), result: full.result }); } catch { /* shown as Finished */ }
   }));
-  if ($("overview").hidden) return;
-  renderRunLinks(runs);
+  if (page !== "overview") return;
+  renderRunLinks();
   const rows = runs.slice(0, 12).map((run) => {
     const detail = runDetails.get(run.id);
-    const open = button(run.title, () => selectRun(run.id), "link-button");
-    let result;
-    if (detail) result = append(el("div"), status(detail.word, detail.kind), el("div", detail.text, "hint"), tape(detail.result, { mini: true }));
-    else { const [label, kind] = runStatus(run); result = append(el("div"), status(label, kind), run.error ? el("div", run.error, "hint") : null); }
-    return [open, result, run.mode === "demo" ? "Prepared translation" : "Gemini", when(run.created)];
+    const [label, kind] = runStatus(run);
+    const result = detail
+      ? append(el("div"), chip(label, kind), spaced(el("div", detail.text, "hint"), 6), tape(detail.result, { mini: true }))
+      : append(el("div"), chip(label, kind), run.error ? spaced(el("div", run.error, "hint"), 6) : null);
+    return [button(run.title, () => selectRun(run.id), "link-button"), result, run.mode === "demo" ? "Prepared translation" : "Gemini", when(run.created)];
   });
   host.replaceChildren(table(["Routine", "Result", "Python written by", "Started"], rows, "runs-table"));
 }
@@ -266,6 +356,7 @@ async function selectRun(id, initialView) {
   setNotice();
   workspacePage("run-view");
   history.replaceState(null, "", `/?run=${id}`);
+  renderRunLinks();
   $("run-view").replaceChildren(el("p", "Loading run…", "muted"));
   await refreshRun(id, token);
 }
@@ -274,14 +365,28 @@ async function refreshRun(id, token) {
   try {
     const next = await api(`/api/runs/${id}`);
     if (token !== version) return;
+    const before = lastState.get(id);
+    lastState.set(id, next.state);
     record = next;
     if (next.result) runDetails.set(id, { ...summarize(next.result), result: next.result });
+    if (before && before !== next.state && ["complete", "failed"].includes(next.state)) announce(next);
     renderRun();
     await refreshList();
     if (token === version && ["queued", "running", "editing"].includes(next.state)) pollTimer = setTimeout(() => refreshRun(id, token), 1100);
   } catch (error) {
     if (token === version) setNotice(error.message);
   }
+}
+
+function announce(run) {
+  if (run.state === "failed") { notify({ kind: "differ", title: `${run.title}: run failed`, text: run.error || "The run stopped before results were recorded.", sticky: true }); return; }
+  const s = runDetails.get(run.id);
+  if (!s) return;
+  notify({
+    kind: s.kind, title: `${run.title}: ${s.word}`, text: s.text,
+    actionLabel: s.kind === "differ" ? "See what differs" : "Review and decide",
+    action: () => go(s.kind === "differ" ? "differences" : "decision"),
+  });
 }
 
 function go(next, focusSelector) {
@@ -296,21 +401,27 @@ function go(next, focusSelector) {
 function renderRun() {
   const container = $("run-view");
   const result = record.result;
-  const head = append(el("div", undefined, "run-head"),
-    button("← All runs", () => showOverview(true), "link-button back"),
-    el("h1", record.title),
-    append(el("p", undefined, "run-meta"),
-      el("span", record.mode === "demo" ? "Python: prepared translation" : `Python: written by Gemini${result?.candidate?.model ? ` (${result.candidate.model})` : ""}`),
-      result ? el("span", `Revision ${result.revision}`) : null,
-      el("span", `Started ${when(record.created)}`)));
+  const stepName = STEPS.find(([key]) => key === view)?.[1];
+  crumbs(["All runs", () => showOverview(true)], record.title, ...(result ? [stepName] : []));
+  const s = result ? summarize(result) : null;
+  const chips = el("div", undefined, "meta");
+  if (s) { const [label, kind] = runStatus(record); chips.append(chip(label, kind)); }
+  else chips.append(chip(record.state === "failed" ? "Run failed" : "Running", record.state === "failed" ? "differ" : "wait"));
+  append(chips,
+    append(el("span"), "Python ", el("b", record.mode === "demo" ? "Prepared translation" : `Gemini${result?.candidate?.model ? ` (${result.candidate.model})` : ""}`)),
+    result ? append(el("span"), "Revision ", el("b", String(result.revision))) : null,
+    append(el("span"), "Started ", el("b", when(record.created))));
+  const head = append(el("div", undefined, "run-head"), append(el("div"), el("h1", record.title), chips),
+    button("New check", () => showSetup(true), "button", "plus"));
   container.replaceChildren(head);
   setNotice(record.state === "failed" ? "" : (record.error || ""));
 
   if (["queued", "running", "editing"].includes(record.state)) { container.append(progressView()); return; }
   if (!result) { container.append(failedView()); return; }
 
-  const s = summarize(result);
-  container.append(verdictBlock(result, s), facts(result), stepNav(s), views[view](result, s));
+  const mainColumn = append(el("div", undefined, "stack"), verdictBlock(result, s),
+    append(el("div", undefined, "view-head"), stepNav(s)), views[view](result, s));
+  container.append(append(el("div", undefined, "run-grid"), mainColumn, sideColumn(result, s)));
 }
 
 function progressView() {
@@ -325,24 +436,25 @@ function progressView() {
     if (index === now) item.setAttribute("aria-current", "step");
     list.append(item);
   });
-  return append(el("section", undefined, "verdict wait"),
-    append(el("div"), el("p", "Running", "verdict-word"), el("p", "Both versions are being run on fresh copies of the database. This page updates by itself.", "verdict-text"), list));
+  return append(el("section", undefined, "panel verdict wait"),
+    append(el("div"), append(el("p", undefined, "verdict-word"), icon("clock"), "Running"),
+      el("p", "Both versions are being run on fresh copies of the database. This page updates by itself, and a notification appears when it finishes.", "verdict-text"), list));
 }
 
 function failedView() {
-  const box = append(el("section", undefined, "verdict differ"),
-    append(el("div"), el("p", "Run failed", "verdict-word"),
+  const box = append(el("section", undefined, "panel verdict differ"),
+    append(el("div"), append(el("p", undefined, "verdict-word"), icon("xCircle"), "Run failed"),
       el("p", record.error || "The run stopped before any results were recorded.", "verdict-text"),
-      el("p", /HTTP 5\d\d|HTTP 429/.test(record.error || "") ? "Gemini was busy or out of quota. Start the check again in a few minutes." : "Check the routine, tables and starting data, then start the check again.", "hint")),
-    append(el("div", undefined, "verdict-next"), button("Start a new check", () => showSetup(true), "button primary")));
+      el("p", /HTTP 5\d\d|HTTP 429/.test(record.error || "") ? "Gemini was busy or out of quota. Start the check again in a few minutes." : "Check the routine, tables and starting data, then start the check again.", "baseline-line")),
+    append(el("div", undefined, "verdict-next"), button("Start a new check", () => showSetup(true), "button primary", "plus")));
   const calls = record.events.filter((event) => event.stage && event.model);
   return append(el("div", undefined, "stack"), box, calls.length ? panel("Gemini calls before it stopped", modelTable(calls)) : null);
 }
 
 function verdictBlock(result, s) {
-  const box = el("section", undefined, `verdict ${s.kind}`);
+  const box = el("section", undefined, `panel verdict ${s.kind}`);
   box.setAttribute("aria-label", "Verdict");
-  const left = append(el("div"), el("p", s.word, "verdict-word"), el("p", s.text, "verdict-text"));
+  const left = append(el("div"), append(el("p", undefined, "verdict-word"), icon(STATE_ICON[s.kind]), s.word), el("p", s.text, "verdict-text"));
   const base = result.baseline_tests.length;
   if (base) {
     left.append(append(el("p", undefined, "baseline-line"),
@@ -350,10 +462,10 @@ function verdictBlock(result, s) {
       el("strong", `${s.baselineSame} of ${base}`), " of the same tests."));
   }
   let next;
-  if (s.decision?.action === "accept") next = append(el("div", undefined, "verdict-next"), el("p", `Accepted by ${s.decision.actor || "a reviewer"}`, "decided accept"), button("Download evidence", () => go("decision"), "button"));
-  else if (s.decision?.action === "reject") next = append(el("div", undefined, "verdict-next"), el("p", `Rejected by ${s.decision.actor || "a reviewer"}`, "decided reject"), button("Edit the Python", () => go("decision"), "button"));
-  else if (s.kind === "differ") next = append(el("div", undefined, "verdict-next"), button("See what differs", () => go("differences"), "button primary"), el("p", "Then edit the Python or reject it.", "hint"));
-  else next = append(el("div", undefined, "verdict-next"), button("Review and decide", () => go("decision"), "button primary"), el("p", "Accepting needs a reviewer name.", "hint"));
+  if (s.decision?.action === "accept") next = append(el("div", undefined, "verdict-next"), append(el("p", undefined, "decided accept"), icon("checkCircle"), `Accepted by ${s.decision.actor || "a reviewer"}`), button("Download evidence", () => go("decision"), "button", "download"));
+  else if (s.decision?.action === "reject") next = append(el("div", undefined, "verdict-next"), append(el("p", undefined, "decided reject"), icon("xCircle"), `Rejected by ${s.decision.actor || "a reviewer"}`), button("Edit the Python", () => go("decision"), "button"));
+  else if (s.kind === "differ") next = append(el("div", undefined, "verdict-next"), button("See what differs", () => go("differences"), "button primary", "diff"), el("p", "Then edit the Python or reject it.", "hint"));
+  else next = append(el("div", undefined, "verdict-next"), button("Review and decide", () => go("decision"), "button primary", "gavel"), el("p", "Accepting needs a reviewer name.", "hint"));
   const tapeBlock = append(el("div", undefined, "tape-block"),
     tape(result, { onPick: (row) => { targetCase = row.id; caseFilter = "all"; go("tests", `#case-${row.id}`); } }),
     append(el("div", undefined, "tape-legend"),
@@ -363,70 +475,75 @@ function verdictBlock(result, s) {
   return append(box, left, next, tapeBlock);
 }
 
-function facts(result) {
+function sideColumn(result, s) {
   const { coverage, mutation } = result;
   const repairs = Math.max(0, result.attempts.length - 1);
+  const params = result.routine.params.map((param) => `${param.name} (${param.type})`).join(", ");
+  const facts = el("dl", undefined, "facts");
+  for (const [term, value] of [
+    ["Routine", result.routine.name],
+    ["Inputs", params || "None"],
+    ["Returns", result.routine.returns || "Nothing"],
+    ["Python", whoWrote(result.candidate.origin)],
+    ["Model", result.candidate.model || "None"],
+    ["Repair rounds", String(repairs)],
+    ["Gemini calls", String(result.model_calls.length)],
+    ...(result.fixture.release ? [["Owner", result.fixture.release.owner], ["Ticket", result.fixture.release.ticket]] : []),
+  ]) facts.append(el("dt", term), el("dd", value));
+
+  const required = result.flags.filter((flag) => flag.required);
+  const acknowledged = required.every((flag) => s.decision?.acknowledgments.includes(flag.id));
   const items = [
-    ["SQL branches reached", coverage.total ? `${coverage.exercised.length} of ${coverage.total}` : "—",
-      coverage.total ? "Paths through the SQL that at least one test went down." : "Branch tracking was not available for this routine."],
-    ["Planted bugs caught", mutation?.total ? `${mutation.killed} of ${mutation.total}` : "Not run",
-      mutation?.total ? "Small bugs put into the Python on purpose. Higher means the tests are sharper." : "Turn on bug checks when starting a run."],
-    ["Repair rounds", String(repairs), repairs ? "Times the Python was rewritten after a test differed." : "The first version matched, or no repair was needed."],
-    ["Gemini calls", String(result.model_calls.length), result.model_calls.length ? "Every call is listed under How it got here." : "Prepared translation: no model was used."],
+    ["flask", "Same results", s.differing.length ? state(`${s.differing.length} differ`, "differ") : state(`${s.tests.length} of ${s.tests.length}`, "same")],
+    ["layers", "Kept-back tests", s.unseen.length ? state(`${s.unseen.filter((r) => r.passed).length} of ${s.unseen.length}`, s.unseen.every((r) => r.passed) ? "same" : "differ") : state("None", "wait")],
+    ["code", "SQL branches reached", coverage.total ? state(`${coverage.exercised.length} of ${coverage.total}`, coverage.uncovered.length ? "wait" : "same") : state("Not tracked", "plain")],
+    ["bug", "Planted bugs caught", mutation?.total ? state(`${mutation.killed} of ${mutation.total}`, mutation.killed === mutation.total ? "same" : "wait") : state("Not run", "plain")],
+    ["alert", "Warnings", required.length ? state(acknowledged ? "Acknowledged" : `${required.length} to read`, acknowledged ? "same" : "wait") : state("None", "same")],
+    ["gavel", "Decision", s.decision ? state(s.decision.action === "accept" ? "Accepted" : "Rejected", s.decision.action === "accept" ? "same" : "differ") : state("Not started", "plain")],
   ];
-  const list = el("dl", undefined, "facts");
-  for (const [term, value, note] of items) list.append(append(el("div", undefined, "fact"), el("dt", term), el("dd", value), el("p", note)));
-  return list;
+  const list = el("ul", undefined, "checklist");
+  for (const [iconName, label, value] of items) list.append(append(el("li"), icon(iconName), el("span", label), value));
+  return append(el("aside", undefined, "run-side"), panel("Run facts", facts), panel("Checks", list));
 }
 
 function stepNav(s) {
-  const nav = el("nav", undefined, "steps");
+  const nav = el("nav", undefined, "segmented steps");
   nav.setAttribute("aria-label", "Review steps");
-  for (const [key, label] of STEPS) {
-    const item = button(label, () => go(key));
-    if (key === "differences" && s.differing.length) item.append(el("span", String(s.differing.length), "count"));
+  for (const [key, label, iconName] of STEPS) {
+    const item = button(label, () => go(key), "", iconName);
+    if (key === "differences" && s.differing.length) item.append(el("span", String(s.differing.length), "badge differ"));
+    if (key === "tests") item.append(el("span", String(s.tests.length), "badge"));
     if (key === view) item.setAttribute("aria-current", "step");
     nav.append(item);
   }
   return nav;
 }
 
-/* ---------- step 1: code ---------- */
+/* ---------- step: code ---------- */
 
 function codePanel(kind, title, origin, code) {
   const lines = code.trimEnd().split("\n").map((line, index) => append(el("span", undefined, "code-line"), el("b", index + 1), document.createTextNode(line)));
   const scroll = append(el("pre", undefined, "code-scroll"), ...lines);
   scroll.tabIndex = 0;
   scroll.setAttribute("aria-label", `${title} source`);
-  return { node: append(el("section", undefined, `panel code-panel ${kind}`), append(el("div", undefined, "code-head"), el("h3", title), el("span", origin, `who ${kind}`)), scroll), lines, scroll };
+  return { node: append(el("section", undefined, `panel code-panel ${kind}`), append(el("div", undefined, "code-head"), append(el("h3"), icon(kind === "sql" ? "database" : "code"), title), el("span", origin, `who ${kind}`)), scroll), lines, scroll };
 }
 
 function codeView(result) {
   const it = result.interpretation;
   const summary = panel("What this routine does", el("p", it.summary));
-  const facts = el("dl", undefined, "summary-list");
-  const params = result.routine.params.map((param) => `${param.name} (${param.type})`).join(", ");
-  for (const [term, value] of [["Inputs", params || "None"], ["Returns", result.routine.returns || "Nothing"], ["Reads tables", it.reads.join(", ") || "Not listed"], ["Writes tables", it.writes.join(", ") || "Not listed"]]) {
-    facts.append(el("dt", term), el("dd", value));
-  }
+  const facts = spaced(el("dl", undefined, "facts"));
+  for (const [term, value] of [["Reads tables", it.reads.join(", ") || "Not listed"], ["Writes tables", it.writes.join(", ") || "Not listed"]]) facts.append(el("dt", term), el("dd", value));
   summary.append(facts);
-  if (it.risks?.length) summary.append(el("h3", "Things that often go wrong when translating it"), append(el("ul", undefined, "risk-list"), ...it.risks.map((risk) => el("li", risk))));
-  summary.append(el("p", `Summary source: ${result.interpretation_origin}. Treat it as a guide; the test results are the evidence.`, "hint"));
+  if (it.risks?.length) summary.append(spaced(el("h3", "Things that often go wrong when translating it")), spaced(append(el("ul", undefined, "risk-list"), ...it.risks.map((risk) => el("li", risk))), 6));
+  summary.append(spaced(el("p", `Summary source: ${result.interpretation_origin}. Treat it as a guide; the test results are the evidence.`, "hint")));
 
-  const sql = codePanel("sql", "Original", "PL/pgSQL", result.fixture.source);
-  const python = codePanel("py", "Migrated", whoWrote(result.candidate.origin), result.candidate.code);
-  const content = append(el("div", undefined, "stack"), summary);
+  const sql = codePanel("sql", "Original SQL", "PL/pgSQL", result.fixture.source);
+  const python = codePanel("py", "Migrated Python", whoWrote(result.candidate.origin), result.candidate.code);
+  const content = append(el("div", undefined, "stack"), summary, append(el("div", undefined, "two"), sql.node, python.node));
 
   if (result.candidate.line_map.length) {
-    const list = el("div", undefined, "map-list");
-    result.candidate.line_map.forEach((item, index) => {
-      const pick = button("", () => { mapPick = index; highlight(); }, "map-item");
-      append(pick, append(el("span", undefined, "ranges"),
-        el("span", `SQL ${item.sql_start}–${item.sql_end}`, "who sql"), el("span", `Python ${item.python_start}–${item.python_end}`, "who py")),
-        el("span", item.explanation));
-      pick.setAttribute("aria-pressed", String(index === mapPick));
-      list.append(pick);
-    });
+    const list = spaced(el("div", undefined, "map-list"), 10);
     const highlight = () => {
       const item = result.candidate.line_map[mapPick];
       [...list.children].forEach((node, index) => node.setAttribute("aria-pressed", String(index === mapPick)));
@@ -436,24 +553,29 @@ function codeView(result) {
         if (first) side.scroll.scrollTop = first.offsetTop - side.scroll.offsetTop - 12;
       }
     };
-    content.append(append(el("div", undefined, "two"), sql.node, python.node),
-      panel("Which lines match up", el("p", "Select a pair to highlight the SQL lines and the Python lines that do the same job.", "hint"), list));
+    result.candidate.line_map.forEach((item, index) => {
+      const pick = button("", () => { mapPick = index; highlight(); }, "map-item");
+      append(pick, append(el("span", undefined, "ranges"),
+        el("span", `SQL ${item.sql_start}–${item.sql_end}`, "who sql"), el("span", `Python ${item.python_start}–${item.python_end}`, "who py")),
+        el("span", item.explanation));
+      pick.setAttribute("aria-pressed", String(index === mapPick));
+      list.append(pick);
+    });
+    content.append(panel("Which lines match up", el("p", "Select a pair to highlight the SQL lines and the Python lines that do the same job.", "hint"), list));
     if (mapPick >= 0) queueMicrotask(highlight);
-  } else {
-    content.append(append(el("div", undefined, "two"), sql.node, python.node));
   }
   return content;
 }
 
-/* ---------- step 2: tests ---------- */
+/* ---------- step: tests ---------- */
 
 function testsView(result) {
-  const filters = [["all", "All tests"], ["A", "Used while writing"], ["B", "Kept back until the end"], ["failed", "Different only"], ["baseline", "One-shot translation"]];
-  const bar = el("div", undefined, "filter");
+  const filters = [["all", "All"], ["A", "Used while writing"], ["B", "Kept back"], ["failed", "Different only"], ["baseline", "One-shot translation"]];
+  const bar = el("div", undefined, "segmented filter");
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "Show tests");
   for (const [value, label] of filters) {
-    const item = button(label, () => { caseFilter = value; targetCase = ""; go("tests", `.filter [aria-pressed=true]`); });
+    const item = button(label, () => { caseFilter = value; targetCase = ""; go("tests", `.filter [aria-pressed=true]`); }, "");
     item.setAttribute("aria-pressed", String(caseFilter === value));
     bar.append(item);
   }
@@ -469,37 +591,50 @@ function testsView(result) {
       el("code", args(row)),
       el("span", outcome(row.expected), "value sql"),
       el("span", outcome(row.actual), "value py"),
-      append(el("div"), status(row.passed ? "Same" : "Different", row.passed ? "same" : "differ"),
-        disclosure("Full record", json({ input: row.args, original: row.expected, python: row.actual, ...(row.passed ? {} : { differences: row.diff }) }))),
+      append(el("div"), chip(row.passed ? "Same" : "Different", row.passed ? "same" : "differ"),
+        spaced(disclosure("Full record", json({ input: row.args, original: row.expected, python: row.actual, ...(row.passed ? {} : { differences: row.diff }) })), 6)),
     ],
   }))) : el("p", caseFilter === "failed" ? "No differences. Every test gave the same result as the original SQL." : "No tests in this group.", "muted");
-  const heading = caseFilter === "baseline"
-    ? el("p", "These are the same tests run against a one-shot Gemini translation that had no tests and no repair. It shows what you would get without ProcParity.", "hint")
-    : el("p", "Each test ran the original SQL and the Python on a fresh copy of the same database.", "hint");
+  const intro = el("p", caseFilter === "baseline"
+    ? "The same tests run against a one-shot Gemini translation that had no tests and no repair. It shows what you would get without ProcParity."
+    : "Each test ran the original SQL and the Python on a fresh copy of the same database.", "hint");
+  intro.style.marginBottom = "8px";
 
   const coverage = result.coverage;
   const coveragePanel = panel("SQL branches reached",
     el("p", coverage.total ? `${coverage.exercised.length} of ${coverage.total} paths through the SQL were taken by at least one test.` : "Branch tracking was not available for this routine.", "hint"));
-  if (coverage.total) {
-    coveragePanel.append(append(el("dl", undefined, "summary-list"),
-      el("dt", "Reached"), el("dd", coverage.exercised.join(", ") || "None"),
-      el("dt", "Not reached"), el("dd", coverage.uncovered.join(", ") || "None")));
-  }
-  coveragePanel.append(el("p", `Method: ${coverage.method}.`, "hint"));
+  if (coverage.total) coveragePanel.append(spaced(append(el("dl", undefined, "facts"), el("dt", "Reached"), el("dd", coverage.exercised.join(", ") || "None"), el("dt", "Not reached"), el("dd", coverage.uncovered.join(", ") || "None")), 10));
   const mutation = result.mutation;
   const mutationPanel = panel("Planted bugs caught",
-    el("p", mutation?.total ? `${mutation.killed} of ${mutation.total} small bugs put into the Python were caught by the tests. A bug that survives is a gap in the tests.` : "Bug planting was not run for this revision.", "hint"));
-  if (mutation?.total) mutationPanel.append(table(["Python line", "Bug planted", "Caught?"], mutation.mutants.map((item) => [
-    String(item.line), el("code", item.change), item.killed_by ? status(`Caught by ${item.killed_by}`, "same") : status("Not caught", "differ"),
+    el("p", mutation?.total ? `${mutation.killed} of ${mutation.total} small bugs put into the Python were caught. A bug that survives is a gap in the tests.` : "Bug planting was not run for this revision.", "hint"));
+  if (mutation?.total) mutationPanel.append(table(["Line", "Bug planted", "Caught?"], mutation.mutants.map((item) => [
+    String(item.line), el("code", item.change), item.killed_by ? chip(`By ${item.killed_by}`, "same") : chip("Not caught", "differ"),
   ])));
   const out = append(el("div", undefined, "stack"),
-    append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "Every test that ran"), bar), heading, body),
+    append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "Every test that ran", el("span", String(source.length), "badge")), bar), intro, body),
     append(el("div", undefined, "two"), coveragePanel, mutationPanel));
   if (targetCase) queueMicrotask(() => document.getElementById(`case-${targetCase}`)?.scrollIntoView({ block: "center" }));
   return out;
 }
 
-/* ---------- step 3: differences ---------- */
+/* ---------- step: differences ---------- */
+
+/** Turn an observed value into short readable lines. Table changes show only rows added (+) or removed (−). */
+function show(value, isTable) {
+  if (isTable) {
+    if (!value) return "No rows added, changed or removed";
+    const before = (value.before || []).map((row) => JSON.stringify(row));
+    const after = (value.after || []).map((row) => JSON.stringify(row));
+    const left = [...before];
+    const added = [];
+    for (const row of after) { const at = left.indexOf(row); if (at >= 0) left.splice(at, 1); else added.push(row); }
+    const lines = [...added.map((row) => `+ ${rowText(JSON.parse(row))}`), ...left.map((row) => `− ${rowText(JSON.parse(row))}`)];
+    return lines.length ? lines.join("\n") : "No net change";
+  }
+  if (value === undefined) return "Nothing";
+  if (isRows(value)) return value.length ? value.map(rowText).join("\n") : "No rows";
+  return cellText(value);
+}
 
 function differencesView(result) {
   const sources = [
@@ -515,6 +650,7 @@ function differencesView(result) {
 
   const chooser = el("select");
   chooser.id = "diff-source";
+  chooser.setAttribute("aria-label", "Show differences for");
   for (const item of sources) {
     const count = item.rows.filter((row) => !row.passed).length;
     const option = el("option", `${item.label}: ${count ? plural(count, "difference") : "no differences"}`);
@@ -522,9 +658,9 @@ function differencesView(result) {
     chooser.append(option);
   }
   chooser.value = source.key;
+  chooser.style.width = "auto";
   chooser.addEventListener("change", () => { diffSource = chooser.value; diffCase = ""; go("differences", "#diff-source"); });
-  const head = append(el("div", undefined, "panel-head"), el("h2", "Where the Python and the SQL disagree"),
-    append(el("label", undefined, "field"), "Show differences for", chooser));
+  const head = append(el("div", undefined, "panel-head"), el("h2", "Where the Python and the SQL disagree"), chooser);
 
   if (!pick) {
     return append(el("section", undefined, "panel"), head,
@@ -540,49 +676,29 @@ function differencesView(result) {
     list.append(item);
   }
   const observed = affectedObservations(pick.diff);
-  const detail = append(el("div"), el("h3", `${pick.id}: ${pick.purpose}`), append(el("p", undefined, "hint"), "Input: ", el("code", args(pick))));
+  const detail = append(el("div"), el("h3", `${pick.id}: ${pick.purpose}`), spaced(append(el("p", undefined, "hint"), "Input: ", el("code", args(pick))), 4));
   for (const item of observed) {
-    detail.append(append(el("div", undefined, "observation"), el("h3", item.label),
+    const block = spaced(append(el("div", undefined, "observation"), el("h3", item.label),
       append(el("div", undefined, "compare"),
         append(el("div", undefined, "sql"), el("h4", "Original SQL"), el("pre", show(item.expected, item.table))),
-        append(el("div", undefined, "py"), el("h4", source.label), el("pre", show(item.actual, item.table))))));
-    if (item.table) detail.lastChild.append(el("p", "+ row added, − row removed, compared with the starting data.", "hint"));
+        append(el("div", undefined, "py"), el("h4", source.label), el("pre", show(item.actual, item.table))))), 16);
+    if (item.table) block.append(spaced(el("p", "+ row added, − row removed, compared with the starting data.", "hint"), 6));
+    detail.append(block);
   }
-  detail.append(disclosure(`${source.label} code`, el("pre", source.code, "json")));
-  return append(el("section", undefined, "panel"), head,
-    el("p", fellBack
-      ? `The current Python has no differences. Showing the ${source.label.toLowerCase()} instead, so you can see what was caught and fixed.`
-      : "Only differences actually seen when running both versions are shown.", "hint"),
-    append(el("div", undefined, "diff-layout"), list, detail));
+  detail.append(spaced(disclosure(`${source.label} code`, el("pre", source.code, "json")), 14));
+  const intro = el("p", fellBack
+    ? `The current Python has no differences. Showing the ${source.label.toLowerCase()} instead, so you can see what was caught and fixed.`
+    : "Only differences actually seen when running both versions are shown.", "hint");
+  intro.style.marginBottom = "14px";
+  return append(el("section", undefined, "panel"), head, intro, append(el("div", undefined, "diff-layout"), list, detail));
 }
 
-const cellText = (value) => (value === null ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value));
-const rowText = (row) => (Array.isArray(row) ? row.map(cellText).join(", ") : cellText(row));
-const isRows = (value) => Array.isArray(value) && value.every(Array.isArray);
-
-/** Turn an observed value into short readable lines. Table changes show only rows added (+) or removed (−). */
-function show(value, isTable) {
-  if (isTable) {
-    if (!value) return "No rows added, changed or removed";
-    const before = (value.before || []).map(JSON.stringify);
-    const after = (value.after || []).map(JSON.stringify);
-    const left = [...before];
-    const added = [];
-    for (const row of after) { const at = left.indexOf(row); if (at >= 0) left.splice(at, 1); else added.push(row); }
-    const lines = [...added.map((row) => `+ ${rowText(JSON.parse(row))}`), ...left.map((row) => `− ${rowText(JSON.parse(row))}`)];
-    return lines.length ? lines.join("\n") : "No net change";
-  }
-  if (value === undefined) return "Nothing";
-  if (isRows(value)) return value.length ? value.map(rowText).join("\n") : "No rows";
-  return cellText(value);
-}
-
-/* ---------- step 4: how it got here ---------- */
+/* ---------- step: how it got here ---------- */
 
 function modelTable(calls) {
   return table(["Step", "Model", "Try", "Outcome", "Tokens in / out", "Time"], calls.map((call) => [
     call.stage, call.model, String(call.attempt),
-    call.status === "ok" ? status("OK", "same") : append(el("div"), status("Failed", "differ"), el("div", call.error || "", "hint")),
+    call.status === "ok" ? chip("OK", "same") : append(el("div"), chip("Failed", "differ"), spaced(el("div", call.error || "", "hint"), 4)),
     `${call.input_tokens ?? "—"} / ${call.output_tokens ?? "—"}`, call.elapsed_ms ? `${(call.elapsed_ms / 1000).toFixed(1)} s` : "—",
   ]));
 }
@@ -592,21 +708,23 @@ function attemptsView(result) {
   for (const item of result.attempts) {
     const ok = item.parity.passed === item.parity.total;
     timeline.append(append(el("li"),
-      el("span", String(item.number), `dot ${ok ? "same" : "differ"}`),
+      append(el("div", undefined, "when"), item.number === 1 ? "First version" : `Repair ${item.number - 1}`, el("small", `Attempt ${item.number}`)),
+      append(el("span", undefined, `glyph ${ok ? "same" : "differ"}`), icon(ok ? "check" : "close")),
       append(el("div"),
-        append(el("h3"), item.number === 1 ? "First translation" : `Repair ${item.number - 1}`, status(`${item.parity.passed} of ${item.parity.total} same`, ok ? "same" : "differ")),
-        el("p", item.origin, "hint"),
-        item.changes?.length ? append(el("ul", undefined, "risk-list"), ...item.changes.map((change) => el("li", change))) : null,
-        item.repair_error ? el("p", `Repair failed: ${item.repair_error}`, "hint") : null,
-        disclosure("Show this version's Python", el("pre", item.code, "json")))));
+        append(el("h3"), item.origin, chip(`${item.parity.passed} of ${item.parity.total} same`, ok ? "same" : "differ")),
+        item.changes?.length ? spaced(el("p", item.changes.join(" ")), 4) : null,
+        item.repair_error ? spaced(el("p", `Repair failed: ${item.repair_error}`), 4) : null,
+        spaced(disclosure("Show this version's Python", el("pre", item.code, "json")), 8))));
   }
+  const intro = el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back to Gemini for a fix.", "hint");
+  intro.style.marginBottom = "14px";
   return append(el("div", undefined, "stack"),
-    panel("How the Python got here", el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back to Gemini for a fix.", "hint"), timeline),
-    panel("One-shot translation for comparison", el("p", `${result.baseline.origin}. Written in one go with no tests and no repair.`, "hint"), disclosure("Show its Python", el("pre", result.baseline.code, "json"))),
+    append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "How the Python got here", el("span", String(result.attempts.length), "badge"))), intro, timeline),
+    panel("One-shot translation for comparison", el("p", `${result.baseline.origin}. Written in one go with no tests and no repair.`, "hint"), spaced(disclosure("Show its Python", el("pre", result.baseline.code, "json")), 8)),
     panel("Gemini calls", result.model_calls.length ? modelTable(result.model_calls) : el("p", "None. This run used the prepared translation.", "muted")));
 }
 
-/* ---------- step 5: decision ---------- */
+/* ---------- step: decision ---------- */
 
 function decisionView(result, s) {
   const required = result.flags.filter((flag) => flag.required);
@@ -626,19 +744,25 @@ function decisionView(result, s) {
 
   const reviewer = el("input"); reviewer.maxLength = 120; reviewer.id = "reviewer"; reviewer.autocomplete = "name";
   const note = el("textarea"); note.rows = 2; note.maxLength = 1000; note.id = "decision-note";
+  const editor = el("textarea"); editor.rows = 16; editor.spellcheck = false; editor.value = result.candidate.code; editor.id = "editor";
 
-  const gate = el("ul", undefined, "gate");
+  const gate = spaced(el("ul", undefined, "gate"), 8);
   const conditions = () => [
     [s.differing.length === 0, s.differing.length ? `${plural(s.differing.length, "test")} still ${s.differing.length === 1 ? "differs" : "differ"} from the SQL` : "Every test gives the same result as the SQL"],
     [s.unseen.length > 0, s.unseen.length ? `${plural(s.unseen.length, "test")} kept back until the end also ran` : "No tests were kept back until the end"],
     [checks.every((item) => item.checked), required.length ? `${plural(required.length, "warning")} below ${checks.every((item) => item.checked) ? "acknowledged" : "must be acknowledged"}` : "No warnings need acknowledging"],
     [reviewer.value.trim().length > 0, reviewer.value.trim() ? "Reviewer named" : "Enter your name as the reviewer"],
   ];
-  const accept = button("Accept this Python", () => send("accept"), "button primary");
+  const send = (action) => sendReview({
+    action, revision: result.revision, note: note.value, actor: reviewer.value,
+    acknowledgments: checks.filter((item) => item.checked).map((item) => item.value),
+    ...(action === "edit" ? { code: editor.value } : {}),
+  });
+  const accept = button("Accept this Python", () => send("accept"), "button primary", "check");
   const reject = button("Reject", () => send("reject"), "button reject");
   const update = () => {
     const list = conditions();
-    gate.replaceChildren(...list.map(([ok, text]) => append(el("li", undefined, ok ? "ok" : "no"), el("span", ok ? "✓" : "✕", "mark"), el("span", text))));
+    gate.replaceChildren(...list.map(([ok, text]) => append(el("li", undefined, ok ? "ok" : "no"), icon(ok ? "checkCircle" : "xCircle"), el("span", text))));
     accept.disabled = !list.every(([ok]) => ok);
     reject.disabled = !reviewer.value.trim();
   };
@@ -646,39 +770,32 @@ function decisionView(result, s) {
   reviewer.addEventListener("input", update);
   update();
 
-  const send = (action) => sendReview({
-    action, revision: result.revision, note: note.value, actor: reviewer.value,
-    acknowledgments: checks.filter((item) => item.checked).map((item) => item.value),
-    ...(action === "edit" ? { code: editor.value } : {}),
-  });
-
   const decide = panel("Decision");
   if (s.decision) {
-    decide.append(el("p", `${s.decision.action === "accept" ? "Accepted" : "Rejected"} by ${s.decision.actor || "a reviewer"} on ${new Date(s.decision.time).toLocaleString()}.${s.decision.note ? ` Note: ${s.decision.note}` : ""}`, `decided ${s.decision.action}`));
+    decide.append(append(el("p", undefined, `decided ${s.decision.action}`), icon(s.decision.action === "accept" ? "checkCircle" : "xCircle"),
+      `${s.decision.action === "accept" ? "Accepted" : "Rejected"} by ${s.decision.actor || "a reviewer"}, ${new Date(s.decision.time).toLocaleString()}${s.decision.note ? `. Note: ${s.decision.note}` : ""}`));
   }
   if (s.decision?.action === "accept") {
-    decide.append(el("p", "Download the evidence: the SQL, the accepted Python, every test and its results. Anyone can replay it.", "hint"),
-      append(el("div", undefined, "actions"),
+    decide.append(spaced(el("p", "Download the evidence: the SQL, the accepted Python, every test and its results. Anyone can replay it.", "hint")),
+      spaced(append(el("div", undefined, "actions"),
         ...[["md", "Download evidence (Markdown)"], ["pdf", "Download evidence (PDF)"]].map(([format, label]) => {
-          const link = el("a", label, "button"); link.href = `/api/runs/${record.id}/export?format=${format}`; return link;
-        })));
+          const link = append(el("a", undefined, "button"), icon("download"), label); link.href = `/api/runs/${record.id}/export?format=${format}`; return link;
+        }))));
   } else {
-    decide.append(el("p", "Accept is available when all of these are true:", "hint"), gate);
-    if (result.flags.length) decide.append(el("h3", "Warnings"), flagList);
-    if (result.review_notes.length) decide.append(disclosure("Gemini's notes for the reviewer", ...result.review_notes.map((item) => el("p", item))));
-    if (result.review_notes_error) decide.append(el("p", result.review_notes_error, "hint"));
-    if (result.fixture.release) decide.append(el("p", `Ticket ${result.fixture.release.ticket}, migration owner ${result.fixture.release.owner}.`, "hint"));
+    decide.append(spaced(el("p", "Accept is available when all of these are true:", "hint"), s.decision ? 12 : 0), gate);
+    if (result.flags.length) decide.append(spaced(el("h3", "Warnings"), 6), spaced(flagList, 8));
+    if (result.review_notes.length) decide.append(spaced(disclosure("Gemini's notes for the reviewer", ...result.review_notes.map((item) => el("p", item)))));
+    if (result.review_notes_error) decide.append(spaced(el("p", result.review_notes_error, "hint")));
     decide.append(append(el("div", undefined, "decision-form"),
       append(el("label", undefined, "field"), "Your name", reviewer),
       append(el("label", undefined, "field"), append(el("span"), "Note ", el("span", "(optional, saved with the decision)", "hint")), note),
       append(el("div", undefined, "actions"), accept, reject)));
   }
 
-  const editor = el("textarea"); editor.rows = 16; editor.spellcheck = false; editor.value = result.candidate.code; editor.id = "editor";
   const edit = panel("Edit the Python",
     el("p", "Change the Python and every test runs again on fresh databases. The edit is saved as a new revision.", "hint"),
-    disclosure("Open the editor", append(el("label", undefined, "field"), "Python", editor),
-      append(el("div", undefined, "actions"), button("Save and rerun all tests", () => send("edit"), "button primary"))));
+    spaced(disclosure("Open the editor", append(el("label", undefined, "field"), "Python", editor),
+      spaced(append(el("div", undefined, "actions"), button("Save and rerun all tests", () => send("edit"), "button primary")), 10)), 10));
 
   const historyPanel = panel("Decision history", result.review.length
     ? table(["When", "Revision", "Decision", "Reviewer", "Note"], result.review.map((item) => [
@@ -699,13 +816,17 @@ async function sendReview(payload) {
     const next = await api(`/api/runs/${id}/review`, { method: "POST", body: JSON.stringify(payload) });
     if (token === version) {
       record = next;
+      lastState.set(id, next.state);
       if (next.result) runDetails.set(id, { ...summarize(next.result), result: next.result });
       renderRun();
+      if (payload.action === "accept") notify({ kind: "same", title: "Accepted", text: "The evidence is ready to download.", actionLabel: "Open the download", action: () => go("decision") });
+      else if (payload.action === "reject") notify({ kind: "differ", title: "Rejected", text: "Edit the Python to try again, or start a new check." });
+      else if (payload.action === "edit") notify({ kind: "info", title: "Saved. Rerunning all tests", text: "A notification appears when the results are in." });
       if (next.state === "editing") pollTimer = setTimeout(() => refreshRun(id, token), 900);
       refreshList().catch(() => {});
     }
   } catch (error) {
-    if (token === version) setNotice(error.message);
+    if (token === version) { setNotice(error.message); notify({ kind: "differ", title: "Could not save the decision", text: error.message, sticky: true }); }
   } finally {
     busy = false;
   }
@@ -730,26 +851,32 @@ function setSource(next) {
 
 function modeHelp() {
   if (!config) return;
-  const gemini = mode() === "gemini";
   $("mode-gemini").disabled = !config.gemini_available;
   if (!config.gemini_available) {
     $("gemini-note").textContent = "Not available: the server has no Gemini key. Add GEMINI_API_KEY and GEMINI_MODEL to .env and restart.";
-    if (gemini) $("mode-demo").checked = true;
+    if (mode() === "gemini") $("mode-demo").checked = true;
   }
-  const help = sourceMode === "upload" && !config.gemini_available
+  $("mode-help").textContent = sourceMode === "upload" && !config.gemini_available
     ? "Uploaded routines need Gemini to write their Python, and Gemini is not set up on this server."
     : mode() === "gemini"
       ? "Takes about a minute. Your SQL, tables and starting data are sent to Gemini."
       : "Takes a few seconds. Nothing leaves this machine.";
-  $("mode-help").textContent = help;
   $("start").disabled = busy || (sourceMode === "upload" && !config.gemini_available);
   $("start").textContent = busy ? "Starting…" : "Run check";
 }
 
+function engineStatus() {
+  const ok = config.gemini_available;
+  $("engine").replaceChildren(el("span", undefined, `dot ${ok ? "same" : "wait"}`),
+    append(el("span"), el("strong", ok ? "Gemini connected" : "Gemini not set up"), el("small", ok ? "Live translation available" : "Prepared translations only")));
+}
+
+for (const node of document.querySelectorAll("[data-icon]")) node.prepend(icon(node.dataset.icon));
 for (const id of ["new", "migration-nav", "overview-new"]) $(id).addEventListener("click", () => showSetup(true));
 $("overview-nav").addEventListener("click", () => showOverview(true));
 $("samples-tab").addEventListener("click", () => setSource("sample"));
 $("upload-tab").addEventListener("click", () => setSource("upload"));
+$("run-search").addEventListener("input", renderRunLinks);
 for (const radio of document.querySelectorAll('input[name="mode"]')) radio.addEventListener("change", modeHelp);
 for (const target of ["source", "schema", "seed"]) {
   $(`${target}-file`).addEventListener("change", async (event) => {
@@ -777,6 +904,8 @@ $("create").addEventListener("submit", async (event) => {
     if (sourceMode === "sample") payload.sample_id = document.querySelector('input[name="sample"]:checked')?.value;
     else Object.assign(payload, { title: $("title").value, source: $("source").value, schema_sql: $("schema").value, seed: $("seed").value, ordered: $("ordered").checked });
     const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload) });
+    lastState.set(created.id, created.state);
+    notify({ kind: "info", title: `Started: ${created.title}`, text: payload.mode === "gemini" ? "Gemini is writing the Python. This takes about a minute." : "Running both versions. This takes a few seconds." });
     busy = false;
     await selectRun(created.id);
     $("main").focus();
@@ -789,6 +918,7 @@ $("create").addEventListener("submit", async (event) => {
 
 async function initialize() {
   config = await api("/api/config");
+  engineStatus();
   const tiers = { easy: "Easy", medium: "Medium", hard: "Hard" };
   const grouped = {};
   for (const sample of config.samples) (grouped[sample.tier] ||= []).push(sample);

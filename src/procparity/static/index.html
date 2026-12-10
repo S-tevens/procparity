@@ -3,52 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#141518">
   <title>ProcParity: check a SQL-to-Python migration</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="bar">
-    <a href="/" class="brand" aria-label="ProcParity home">
-      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
-      <span class="brand-name">ProcParity</span>
-      <span class="brand-tag">Does the Python do what the SQL did?</span>
-    </a>
-    <nav aria-label="Main">
-      <button id="overview-nav" type="button">All runs</button>
-      <button id="migration-nav" type="button">New check</button>
-      <a href="/showcase">Stage demo</a>
-      <a href="/docs" target="_blank" rel="noopener">API docs</a>
+  <div class="window">
+    <nav class="rail" aria-label="Main">
+      <a href="/" class="brand" aria-label="ProcParity home">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+        <span class="brand-name">ProcParity</span>
+      </a>
+      <button id="overview-nav" class="nav-item" type="button" data-icon="list">All runs <span id="run-count" class="badge"></span></button>
+      <button id="migration-nav" class="nav-item" type="button" data-icon="plus">New check</button>
+      <a class="nav-item" href="/showcase" data-icon="play">Stage demo</a>
+      <a class="nav-item" href="/docs" target="_blank" rel="noopener" data-icon="book">API docs</a>
+      <div class="rail-foot">
+        <div class="engine" id="engine"><span class="dot"></span><span><strong>Checking Gemini…</strong><small>Model connection</small></span></div>
+      </div>
     </nav>
-  </header>
-  <div class="layout">
-    <aside class="runs-pane" aria-label="Your runs">
-      <div class="runs-pane-head"><h2>Your runs</h2><button id="new" class="button small" type="button">New check</button></div>
+
+    <aside class="context" aria-label="Your runs">
+      <div class="context-head"><h2>Your runs</h2><button id="new" class="icon-button" type="button" aria-label="New check" title="New check" data-icon="plus"></button></div>
+      <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by name"></label>
       <nav id="runs" aria-label="Runs"></nav>
     </aside>
+
     <main id="main" tabindex="-1">
+      <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
       <div id="notice" role="alert" hidden></div>
 
       <section id="overview" hidden aria-labelledby="home-title">
-        <div class="home-head">
+        <div class="home-hero">
           <div>
             <h1 id="home-title">Does the Python do what the SQL did?</h1>
-            <p class="lede">ProcParity runs a PostgreSQL routine and its Python translation on the same inputs and the same starting data, then shows you every place they disagree before you accept the change.</p>
+            <p class="lede">ProcParity runs a PostgreSQL routine and its Python translation on the same inputs and the same starting data, then shows every place they disagree before you accept the change.</p>
           </div>
-          <button type="button" class="button primary" id="overview-new">Start a new check</button>
+          <button type="button" class="button primary" id="overview-new" data-icon="plus">Start a new check</button>
         </div>
         <ol class="how">
-          <li><strong>Pick a routine</strong><p>Use a sample or upload your own PL/pgSQL with its schema and seed data.</p></li>
+          <li><strong>Pick a routine</strong><p>Use a sample, or upload your own PL/pgSQL with its tables and starting data.</p></li>
           <li><strong>Both versions run</strong><p>Each test runs the SQL and the Python on a fresh copy of the database. Gemini writes the Python and repairs it when results differ.</p></li>
           <li><strong>You decide</strong><p>See which tests match, including tests kept back until the Python was finished, then accept or reject it.</p></li>
         </ol>
-        <div class="section-title"><h2>Recent runs</h2></div>
-        <div id="overview-grid"></div>
+        <section class="panel">
+          <div class="panel-head"><h2>Recent runs</h2></div>
+          <div id="overview-grid"></div>
+        </section>
       </section>
 
       <section id="setup" hidden aria-labelledby="setup-title">
@@ -57,15 +63,13 @@
         <form id="create">
           <fieldset class="setup-step">
             <legend><span class="step-no" aria-hidden="true">1</span>Routine to migrate</legend>
-            <div class="source-switch" role="group" aria-label="Where the routine comes from">
+            <div class="segmented" role="group" aria-label="Where the routine comes from">
               <button id="samples-tab" type="button" aria-pressed="true">Use a sample</button>
               <button id="upload-tab" type="button" aria-pressed="false">Upload my own</button>
             </div>
-            <div id="sample-field">
-              <div id="sample-grid"></div>
-            </div>
+            <div id="sample-field"><div id="sample-grid"></div></div>
             <div id="upload-field" hidden>
-              <label class="field">Name <input id="title" maxlength="120" placeholder="For example: Invoice eligibility"></label>
+              <label class="field" style="margin-top:14px">Name <input id="title" maxlength="120" placeholder="For example: Invoice eligibility"></label>
               <div class="upload-grid">
                 <label class="field">Routine <span class="hint">One CREATE FUNCTION or CREATE PROCEDURE</span><input id="source-file" type="file" accept=".sql,text/plain"><textarea id="source" spellcheck="false" rows="8" placeholder="CREATE FUNCTION …"></textarea></label>
                 <label class="field">Tables <span class="hint">CREATE TABLE statements it needs</span><input id="schema-file" type="file" accept=".sql,text/plain"><textarea id="schema" spellcheck="false" rows="8" placeholder="CREATE TABLE …"></textarea></label>
@@ -107,5 +111,6 @@
       <section id="run-view" hidden aria-live="polite"></section>
     </main>
   </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
 </body>
 </html>
