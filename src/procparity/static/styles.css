@@ -1,4 +1,4 @@
-/* ProcParity: dark layered workspace floating on a dusk backdrop.
+/* ProcParity: dark layered workspace that fills the screen.
    Colour carries meaning only: SQL = teal, Python = lilac, same = green, different = red,
    running = amber, actions = blue. */
 :root {
@@ -18,27 +18,15 @@
   --same: #4ccf7a;     --same-bg: rgba(76, 207, 122, 0.13);
   --differ: #f2626b;   --differ-bg: rgba(242, 98, 107, 0.14);
   --wait: #f3c04a;     --wait-bg: rgba(243, 192, 74, 0.14);
-  --r-window: 22px; --r-panel: 14px; --r-item: 9px;
+  --r-panel: 14px; --r-item: 9px;
   --sans: "Geist", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-  /* Swap in a photo with: --backdrop-image: url("/assets/backdrop.jpg"); */
-  --backdrop-image: none;
   font-family: var(--sans);
   font-size: 14px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
-body { color: var(--text); line-height: 1.5; -webkit-font-smoothing: antialiased; min-height: 100vh; background: #2b3240; }
-/* Dusk over dunes, pinned to the viewport so it frames the window at any scroll position. */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1;
-  background:
-    var(--backdrop-image) center / cover no-repeat,
-    radial-gradient(70% 45% at 72% 108%, #d08a3c 0%, rgba(208, 138, 60, 0.55) 40%, transparent 72%),
-    radial-gradient(80% 40% at 18% 104%, #b9712c 0%, rgba(185, 113, 44, 0.5) 45%, transparent 75%),
-    radial-gradient(60% 30% at 50% 62%, rgba(255, 196, 140, 0.35) 0%, transparent 70%),
-    linear-gradient(180deg, #3a4458 0%, #5d6577 30%, #9a8471 56%, #b4793e 76%, #7a4519 100%);
-}
+body { color: var(--text); line-height: 1.5; -webkit-font-smoothing: antialiased; min-height: 100vh; background: var(--shell); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, summary, select { cursor: pointer; }
 a { color: var(--blue-2); text-decoration: none; }
@@ -57,13 +45,10 @@ h3 { font-size: 14px; font-weight: 600; }
 .skip:focus { left: 8px; }
 svg.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- floating window ---------- */
-.window {
-  width: min(1480px, calc(100% - 48px)); margin: 32px auto; min-height: calc(100vh - 64px);
-  background: var(--shell); border: 1px solid #2a2b30; border-radius: var(--r-window);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
-  display: grid; grid-template-columns: 196px 236px minmax(0, 1fr); overflow: clip;
-}
+/* ---------- full-screen workspace ---------- */
+.window { min-height: 100vh; background: var(--shell); display: grid; grid-template-columns: 196px 236px minmax(0, 1fr); }
+/* Side columns stay in view while the main area scrolls. */
+.rail, .context { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .showcase .window { grid-template-columns: 196px minmax(0, 1fr); }
 
 /* rail */
@@ -393,15 +378,16 @@ pre.json { font: 12px/1.6 var(--mono); background: var(--shell); border: 1px sol
 }
 @media (max-width: 1100px) {
   .window { grid-template-columns: 200px minmax(0, 1fr); }
-  .context { grid-column: 2; border-right: 0; border-bottom: 1px solid var(--line); background: transparent; }
+  .rail { grid-row: 1 / span 2; }
+  .context { position: static; height: auto; grid-column: 2; border-right: 0; border-bottom: 1px solid var(--line); background: transparent; }
   .context #runs { display: flex; overflow-x: auto; gap: 6px; }
   .context .run-link { min-width: 200px; background: var(--panel); }
   main { grid-column: 2; }
   .diff-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .window { width: 100%; margin: 0; border-radius: 0; border: 0; grid-template-columns: minmax(0, 1fr); min-height: 100vh; }
-  .rail { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 2px; }
+  .window { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; height: auto; grid-row: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 2px; }
   .brand { padding: 4px 8px 4px 4px; margin-right: auto; }
   .nav-item { width: auto; padding: 7px 9px; font-size: 13px; }
   .nav-item .badge, .rail-foot { display: none; }
