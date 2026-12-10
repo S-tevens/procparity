@@ -447,6 +447,19 @@ button.cell:hover { outline: 2px solid var(--text); outline-offset: 1px; }
 .blockers[open] > summary { margin: 0; border-bottom: 1px solid var(--line); }
 .blockers .gate { margin: 0; padding: 12px 14px; }
 
+/* full record row under a test */
+tr:has(+ tr.record-row) > td { border-bottom: 0; }
+tr.record-row > td { padding: 0 0 14px; }
+.record-grid { display: grid; grid-template-columns: minmax(140px, 0.6fr) repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-item); background: var(--shell); }
+.record-block { min-width: 0; }
+.record-block h4 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.record-block.sql h4 { color: var(--sql); }
+.record-block.py h4 { color: var(--py); }
+.record-block.differ h4 { color: var(--differ); }
+.record-block pre.json { margin: 0; max-height: 320px; }
+.record-toggle > summary { white-space: nowrap; }
+.record-toggle[open] > summary { margin-bottom: 0; }
+
 /* tables */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
@@ -556,6 +569,7 @@ pre.json { font: 12px/1.6 var(--mono); background: var(--shell); border: 1px sol
   .diff-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  .record-grid { grid-template-columns: minmax(0, 1fr); }
   .stats, .touch { grid-template-columns: minmax(0, 1fr); }
   .edge { padding: 6px 0; }
   .edge i { width: 1px; height: 18px; }

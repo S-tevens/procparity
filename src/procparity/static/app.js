@@ -814,6 +814,28 @@ function codeView(result) {
 
 /* ---------- step: tests ---------- */
 
+/** "Full record" opens a row under the test that spans the whole table, with each record side by side. */
+function recordToggle(row) {
+  const toggle = append(el("details", undefined, "record-toggle"), el("summary", "Full record"));
+  toggle.addEventListener("toggle", () => {
+    const line = toggle.closest("tr");
+    const next = line?.nextElementSibling;
+    if (!toggle.open) { if (next?.classList.contains("record-row")) next.remove(); return; }
+    if (next?.classList.contains("record-row")) return;
+    const block = (title, value, kind) => append(el("section", undefined, `record-block ${kind}`), el("h4", title), json(value));
+    const cell = el("td");
+    cell.colSpan = line.children.length;
+    cell.append(append(el("div", undefined, "record-grid"),
+      block("Input", row.args, ""),
+      block("Original SQL gave", row.expected, "sql"),
+      block("Python gave", row.actual, "py"),
+      row.passed ? null : block("Differences", row.diff, "differ")));
+    const extra = append(el("tr", undefined, "record-row"), cell);
+    line.after(extra);
+  });
+  return toggle;
+}
+
 function testsView(result) {
   const filters = [["all", "All"], ["A", "Used while writing"], ["B", "Kept back"], ["failed", "Different only"], ["baseline", "One-shot translation"]];
   const bar = el("div", undefined, "segmented filter");
@@ -837,7 +859,7 @@ function testsView(result) {
       el("span", outcome(row.expected), "value sql"),
       el("span", outcome(row.actual), "value py"),
       append(el("div"), chip(row.passed ? "Same" : "Different", row.passed ? "same" : "differ"),
-        spaced(disclosure("Full record", json({ input: row.args, original: row.expected, python: row.actual, ...(row.passed ? {} : { differences: row.diff }) })), 6)),
+        spaced(recordToggle(row), 6)),
     ],
   }))) : el("p", caseFilter === "failed" ? "No differences. Every test gave the same result as the original SQL." : "No tests in this group.", "muted");
   const intro = el("p", caseFilter === "baseline"
