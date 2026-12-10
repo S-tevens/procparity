@@ -1,0 +1,629 @@
+[
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A2",
+    "purpose": "Negative amount should raise numeric value out of range exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Negative amount raises exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A2",
+    "purpose": "Negative amount should raise numeric value out of range exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Negative amount raises exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Negative units handling",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B3",
+    "purpose": "Negative buckets handling",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Negative units handling",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B3",
+    "purpose": "Negative buckets handling",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A7",
+    "purpose": "Null threshold parameter",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "standard"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ],
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A1",
+    "purpose": "Post valid payment successfully from active account",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "90.00"
+          ]
+        ],
+        "actual": [
+          "90.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A8",
+    "purpose": "Post payment matching exact account balance leaving zero",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "0.00"
+          ]
+        ],
+        "actual": [
+          "0.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "successful payment with sufficient balance and active account",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "50.00"
+          ]
+        ],
+        "actual": [
+          "50.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Larger amount fee calculation requiring rounding",
+    "diff": {
+      "result": {
+        "expected": "5.03",
+        "actual": "5.02"
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "A2",
+    "purpose": "Negative amount triggers exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Negative amount should raise numeric value out of range or invalid parameter exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Larger amount fee calculation requiring rounding",
+    "diff": {
+      "result": {
+        "expected": "5.03",
+        "actual": "5.02"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B3",
+    "purpose": "Large negative amount should trigger exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "A3",
+    "purpose": "Integer division truncation with negative units",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "A7",
+    "purpose": "Evaluate behavior when the threshold parameter is null",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "standard"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ],
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "A1",
+    "purpose": "Successful payment posting with valid account and balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "90.00"
+          ]
+        ],
+        "actual": [
+          [
+            [
+              "90.00"
+            ]
+          ]
+        ]
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Successfully post a valid payment against an active account with sufficient balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "50.00"
+          ]
+        ],
+        "actual": [
+          [
+            [
+              "50.00"
+            ]
+          ]
+        ]
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Successfully post a payment that exhausts the entire account balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "0.00"
+          ]
+        ],
+        "actual": [
+          [
+            [
+              "0.00"
+            ]
+          ]
+        ]
+      }
+    },
+    "variant": "pipeline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "A1",
+    "purpose": "Successful payment posting with valid account and balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "90.00"
+          ]
+        ],
+        "actual": [
+          "90.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Successfully post a valid payment against an active account with sufficient balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "50.00"
+          ]
+        ],
+        "actual": [
+          "50.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Successfully post a payment that exhausts the entire account balance",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            "0.00"
+          ]
+        ],
+        "actual": [
+          "0.00"
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A7",
+    "purpose": "Null threshold parameter handling",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "standard"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ],
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A3",
+    "purpose": "amount exceeds balance causing decline",
+    "diff": {
+      "error": {
+        "expected": "P0002",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A4",
+    "purpose": "amount exceeds insufficient balance",
+    "diff": {
+      "error": {
+        "expected": "P0002",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A5",
+    "purpose": "inactive account payment declined",
+    "diff": {
+      "error": {
+        "expected": "P0002",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A6",
+    "purpose": "zero amount throws invalid amount exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A7",
+    "purpose": "negative amount throws invalid amount exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A8",
+    "purpose": "null amount throws invalid amount exception",
+    "diff": {
+      "error": {
+        "expected": "22023",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "A9",
+    "purpose": "nonexistent account triggers not found error",
+    "diff": {
+      "error": {
+        "expected": "P0002",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Fail when payment amount exceeds available balance",
+    "diff": {
+      "error": {
+        "expected": "P0002",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  }
+]
