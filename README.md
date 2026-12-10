@@ -7,9 +7,18 @@ ProcParity uses Gemini to record what a legacy stored procedure *actually does t
 > Built for the NTT DATA / Google Cloud challenge **"Verified AI Modernization of Legacy Code"**, focus direction **04: Stored-procedure refactoring**, combined with **03: Characterization test generation**.
 
 > [!NOTE]
-> **Project status: design and scaffolding.** This repository currently holds the design, plan and evaluation method. Components are built in the order given in [Roadmap](#roadmap). Sections that describe features use the present tense for readability; check the roadmap checkboxes for what exists today.
+> **Project status: runnable prototype.** The browser workspace and evaluation runner work with eight authored PostgreSQL fixtures. Live Gemini mode uses the model configured in your environment. [Authored evaluation results](eval/results/summary.md) and [demo script](docs/demo-script.md).
 
 ---
+
+## Judge walkthrough
+
+1. Start the stack with `docker compose up --build --wait`.
+2. Open [the showcase](http://localhost:8501/showcase), run the rounding case, then inspect its Impact Map and download the accepted evidence bundle.
+3. For the track's live model demonstration, use **Open Gemini run setup** after configuring credentials.
+4. See [final-round materials](docs/final-round.md) for the evidence checklist, demo order and judge questions.
+
+Run `python3 eval/smoke_demo.py` against the running stack to check the authored demo through the same API used in the browser.
 
 ## Table of contents
 
@@ -185,42 +194,49 @@ Rules applied to every call:
 | Service language | Python 3.11+ | `psycopg` for database access |
 | LLM | Gemini via the Gemini API (Vertex AI optional) | Model recorded per feature |
 | API | FastAPI | |
-| UI | Streamlit | Fastest path to a usable review flow |
-| Mutation testing | `mutmut` or `cosmic-ray` on the Python output | |
+| UI | HTML, CSS and JavaScript served by FastAPI | One local app port |
+| Mutation testing | Bounded Python AST operator changes | Executed against the parity suite |
 | Procedure coverage | `RAISE NOTICE` branch markers in an instrumented copy | Labelled as instrumented-copy coverage |
 | Packaging | Docker Compose | One command to start |
-| Optional hosting | Cloud Run | Local execution is acceptable per the brief |
+| Hosting | Local Docker Compose | Cloud pilot outlined below |
 
 ---
 
 ## Getting started
 
-> These steps describe the target setup. They work once Phase 0 of the [roadmap](#roadmap) is complete.
+### Run the local prototype
 
-### Prerequisites
-
-- Docker and Docker Compose
-- Python 3.11 or newer (only for running outside Docker)
-- A Gemini API key from Google AI Studio, or a Google Cloud project with Vertex AI enabled
-
-### Run it
+With Docker and Compose available, run this from the repository:
 
 ```bash
-git clone https://github.com/S-tevens/procparity.git
-cd procparity
-cp .env.example .env        # then put your Gemini key in .env
 docker compose up --build
 ```
 
-Then open the review UI at <http://localhost:8501> and the API docs at <http://localhost:8000/docs>.
+Open <http://localhost:8501> for the workspace, or <http://localhost:8501/docs> for the API. Pick a sample and run **Authored demo** to execute the workflow without credentials.
+
+To use live Gemini, copy `.env.example` to `.env`, set `GEMINI_MODEL` and `GEMINI_API_KEY`, and restart the app. For Vertex AI, set `USE_VERTEX=true`, a project and location, and make application default credentials available to the app process. Gemini mode supports both bundled samples and uploads. Upload one PL/pgSQL function or procedure and any schema and seed it needs. Use public or synthetic data.
+
+For native development with Python 3.11 or newer, point `DATABASE_URL` at a disposable PostgreSQL server with an administrative fixture-creation role. On Linux install `libseccomp2`.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[test]'
+uvicorn procparity.api:app --port 8501
+```
 
 ### Run the evaluation
 
 ```bash
 make eval
+make eval-live
 ```
 
-This starts the database, runs the pipeline and the baseline over every bundled procedure (three repeats each), and writes `eval/results/results.csv` and `eval/results/summary.md`.
+Each command runs the pipeline and baseline three times per sample and writes CSV metrics, JSONL run logs, structured failures and a Markdown summary under `eval/results/`. The live command requires Gemini configuration and writes to `eval/results/live/`. For native development use `python eval/run_eval.py --mode demo` or `--mode gemini`.
+
+### Replay a review export
+
+Unzip the downloaded bundle and run `python -m procparity.replay /path/to/bundle` with `DATABASE_URL` configured. The command re-executes the bundled original and Python candidate against the exported cases.
 
 ---
 
@@ -230,15 +246,17 @@ All settings come from environment variables. Copy [`.env.example`](.env.example
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `GEMINI_API_KEY` | Gemini API key (Gemini API path) | none, required |
-| `GEMINI_MODEL` | Model used for translation and repair | set per run |
-| `GEMINI_MODEL_FAST` | Model used for summaries and test generation | set per run |
+| `GEMINI_API_KEY` | API key for live Gemini Developer API calls | unset |
+| `GEMINI_MODEL` | Model used for live translation and repair | unset |
+| `GEMINI_MODEL_FAST` | Model used for summaries, test generation and review notes | `GEMINI_MODEL` |
 | `USE_VERTEX` | `true` to use Vertex AI instead of the Gemini API | `false` |
 | `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION` | Vertex AI project and region | none |
 | `DATABASE_URL` | Postgres connection for the throwaway sample database | compose default |
 | `REPAIR_MAX_ATTEMPTS` | Retry cap for the repair loop | `3` |
 | `GEMINI_TIMEOUT_SECONDS` | Per-call timeout | `60` |
 | `SANDBOX_TIMEOUT_SECONDS` | Timeout for executing generated Python | `10` |
+| `RUN_DB` | SQLite run history path | `var/runs.sqlite` |
+| `GEMINI_INPUT_USD_PER_MILLION` and `GEMINI_OUTPUT_USD_PER_MILLION` | Optional cost estimate rates, with `GEMINI_FAST_…` equivalents | unset |
 
 ---
 
@@ -267,7 +285,7 @@ At least one procedure contains a deliberately subtle behaviour, such as `ROUND`
 | Result parity | Share of test cases where original and migrated outputs, side effects and error class all match |
 | Converted with no manual fixes | Count and percent of procedures with 100% parity on the full suite and no human edit |
 | Branch coverage of the original | Branches exercised by the suite ÷ total branches (instrumented copy) |
-| Mutation score | Mutants killed ÷ non-equivalent mutants, on the migrated code |
+| Mutation score | Mutants killed ÷ executed operator mutants. Equivalent mutants may survive. |
 | Held-out parity | Parity on Set B, which the repair loop never sees |
 | Repair attempts | Attempts needed to reach full parity, per procedure |
 | Time per procedure | Wall-clock for pipeline and baseline |
@@ -285,11 +303,7 @@ Parity is reported on both. A gap between them is reported as a finding.
 
 ### Coverage inside PL/pgSQL
 
-True line coverage inside a stored procedure is not trivial. In order of preference:
-
-1. Instrument a copy of the procedure with `RAISE NOTICE` markers at each branch and parse the notices.
-2. Use a PL/pgSQL profiler extension if the Postgres image supports one.
-3. Approximate coverage from which generated test purposes (branch tags) executed, labelled as approximate.
+Add `/* pp:branch_name */` at branch entry points to enable instrumented-copy coverage. ProcParity runs that copy separately and checks observable parity with the original before counting notices. The UI displays generated purpose labels for uninstrumented routines without a coverage ratio.
 
 ### Mutation testing
 
@@ -299,13 +313,15 @@ Mutation testing runs on the **migrated Python function** with the generated sui
 
 - One command (`make eval`) runs everything and writes CSV plus a Markdown summary.
 - Fixed seeds where possible. Gemini output is not fully deterministic, so each procedure runs at least three times and the spread is reported.
-- Raw run logs are committed, **including failed and retried runs**. Results are never cherry-picked from the best run.
+- Raw run logs include failed and retried runs and are written alongside the summary.
 
 ---
 
 ## Baseline
 
-**Primary baseline:** single-shot Gemini translation. One prompt with the procedure and schema returns Python. No test generation, no repair loop, no execution feedback.
+**Live baseline:** single-shot Gemini translation. One prompt with the procedure and schema returns Python. No test generation, no repair loop, no execution feedback.
+
+**Authored demo baseline:** a fixture-specific Python candidate illustrates a concrete translation failure. One fixture intentionally starts at full parity.
 
 **Secondary baseline (optional):** a timed manual workflow on two procedures, reported as a small sample rather than a general claim.
 
@@ -357,32 +373,17 @@ For each procedure the review screen shows:
 
 ```
 procparity/
-  README.md
-  LICENSE
   docker-compose.yml
-  .env.example
-  LICENSES.md                 # sources and licences of legacy samples
-  samples/
-    schema.sql
-    seed.sql
-    procedures/               # tiered legacy procedures
-  src/
-    gemini/                   # client, prompts, schemas, retry logic
-    runner/                   # snapshots, execution, comparator
-    evidence/                 # coverage, mutation, scoring
-    api/                      # FastAPI app
-    ui/                       # Streamlit review app
-  eval/
-    run_eval.py               # runs pipeline and baseline
-    baseline.py
-    testsets/                 # Set A and Set B
-    results/                  # raw logs, CSV, summary
-  docs/
-    project-plan.md           # full design and plan
-    architecture.md
-    limitations.md
-    demo-script.md
+  Dockerfile
+  samples/                # eight authored routines, schema and seed
+  src/procparity/          # model, runner, evidence, API and browser workspace
+  eval/run_eval.py         # baseline and pipeline evaluation
+  eval/results/           # measured PostgreSQL demo results
+  tests/                  # comparator, review and provider-contract checks
+  docs/                   # plan, architecture, limits and demo
 ```
+
+See [architecture](docs/architecture.md) for component details.
 
 ---
 
@@ -403,25 +404,20 @@ Thin end-to-end slice first, then widen.
 | 8. Evaluation and docs | Three-repeat runs, results tables, limitations | Reproducible with one command | Must |
 | 9. Demo | Script, rehearsal, labelled backup recording | Under the time limit, rehearsed twice | Must |
 
-Progress:
+### Implementation status
 
-- [x] Design and evaluation plan ([docs/project-plan.md](docs/project-plan.md))
-- [ ] Phase 0: setup
-- [ ] Phase 1: thin slice
-- [ ] Phase 2: characterization
-- [ ] Phase 3: baseline
-- [ ] Phase 4: repair loop
-- [ ] Phase 5: review UI
-- [ ] Phase 6: evidence depth
-- [ ] Phase 7: hardening
-- [ ] Phase 8: evaluation and docs
-- [ ] Phase 9: demo
+- [x] Browser workflow, PostgreSQL fixture runner and authored demo
+- [x] Gemini integration, baseline, characterization and bounded repair
+- [x] Review, revision history, evidence and replayable exports
+- [x] Three-repeat authored evaluation and demo script
+- [ ] Credentialed Gemini evaluation and timed human review
+- [ ] Challenge rehearsal and backup recording
 
 ---
 
 ## Limitations
 
-Known up front, and repeated in the review UI:
+See [prototype limits](docs/limitations.md) for the execution and fixture contract.
 
 - Parity holds only for the inputs that were tested. Set B reduces, but does not remove, this gap.
 - No claim about **performance equivalence**, **concurrency and locking semantics**, or **isolation-level** behaviour.

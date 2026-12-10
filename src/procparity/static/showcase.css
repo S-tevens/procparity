@@ -1,0 +1,13 @@
+.showcase { background: #eef4f5; }
+.showcase main { max-width: 1160px; }
+.hero { background: #142338; color: white; border-radius: 20px; padding: clamp(24px, 5vw, 64px); margin-bottom: 20px; }
+.hero h1 { max-width: 740px; font-size: clamp(40px, 7vw, 78px); letter-spacing: -.06em; }
+.track { margin-bottom: 14px; color: #9bdacb; font-weight: 650; }
+.lede { color: #d6e0ed; max-width: 600px; font-size: clamp(16px, 2vw, 21px); margin: 16px 0 22px; }
+#progress { color: #d6e0ed; }
+.proof-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.proof-grid strong { display: block; font-size: clamp(30px, 5vw, 48px); letter-spacing: -.05em; }
+.proof-grid .mismatch { border-color: #dfa9a7; color: var(--red); }
+.proof-grid .match { border-color: #83bfb4; color: var(--accent-text); }
+#results .actions { margin-top: 12px; }
+@media (max-width: 575px) { .proof-grid { grid-template-columns: 1fr; } }

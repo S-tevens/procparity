@@ -1,0 +1,1556 @@
+[
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Half-cent rounding",
+    "diff": {
+      "result": {
+        "expected": "0.01",
+        "actual": "0.00"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Negative remainder",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative divisor",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Leap-month aggregation",
+    "diff": {
+      "result": {
+        "expected": "20.00",
+        "actual": "16.25"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Month-end payment",
+    "diff": {
+      "result": {
+        "expected": "1.25",
+        "actual": "0"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exact threshold and mixed bands",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Smallest payment at threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "high"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exclude NULL and zero",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Debit and audit write",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "2.50",
+                "payment"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Balance becomes zero",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ],
+              [
+                2,
+                "20",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "audit_count",
+    "tier": "hard",
+    "repeat": 1,
+    "mode": "demo",
+    "id": "A4",
+    "purpose": "Unknown event rejected",
+    "diff": {
+      "result": {
+        "expected": null,
+        "actual": 0
+      },
+      "error": {
+        "expected": "22023",
+        "actual": null
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Half-cent rounding",
+    "diff": {
+      "result": {
+        "expected": "0.01",
+        "actual": "0.00"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Negative remainder",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative divisor",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Leap-month aggregation",
+    "diff": {
+      "result": {
+        "expected": "20.00",
+        "actual": "16.25"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Month-end payment",
+    "diff": {
+      "result": {
+        "expected": "1.25",
+        "actual": "0"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exact threshold and mixed bands",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Smallest payment at threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "high"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exclude NULL and zero",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Debit and audit write",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "2.50",
+                "payment"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Balance becomes zero",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ],
+              [
+                2,
+                "20",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "audit_count",
+    "tier": "hard",
+    "repeat": 2,
+    "mode": "demo",
+    "id": "A4",
+    "purpose": "Unknown event rejected",
+    "diff": {
+      "result": {
+        "expected": null,
+        "actual": 0
+      },
+      "error": {
+        "expected": "22023",
+        "actual": null
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "half_cent_fee",
+    "tier": "easy",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Half-cent rounding",
+    "diff": {
+      "result": {
+        "expected": "0.01",
+        "actual": "0.00"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Negative remainder",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative divisor",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": -4
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Leap-month aggregation",
+    "diff": {
+      "result": {
+        "expected": "20.00",
+        "actual": "16.25"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "monthly_payments",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Month-end payment",
+    "diff": {
+      "result": {
+        "expected": "1.25",
+        "actual": "0"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exact threshold and mixed bands",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "standard"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "payment_bands",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Smallest payment at threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "high"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "high"
+          ],
+          [
+            2,
+            "standard"
+          ],
+          [
+            3,
+            "high"
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Exclude NULL and zero",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "eligible_accounts",
+    "tier": "medium",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "B1",
+    "purpose": "Negative threshold",
+    "diff": {
+      "result": {
+        "expected": [
+          [
+            1,
+            "0.05"
+          ]
+        ],
+        "actual": [
+          [
+            1,
+            "0.05"
+          ],
+          [
+            2,
+            null
+          ]
+        ]
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A1",
+    "purpose": "Debit and audit write",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "2.50",
+                "payment"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "97.50",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "post_payment",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A2",
+    "purpose": "Balance becomes zero",
+    "diff": {
+      "changes": {
+        "expected": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          },
+          "audit_log": {
+            "before": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "2",
+                "refund"
+              ],
+              [
+                1,
+                "5",
+                "payment"
+              ],
+              [
+                2,
+                "1",
+                "payment"
+              ],
+              [
+                2,
+                "20",
+                "payment"
+              ]
+            ]
+          }
+        },
+        "actual": {
+          "accounts": {
+            "before": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "20.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ],
+            "after": [
+              [
+                1,
+                "100.00",
+                "0.05",
+                true
+              ],
+              [
+                2,
+                "0.00",
+                null,
+                true
+              ],
+              [
+                3,
+                "0.00",
+                "0",
+                false
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "audit_count",
+    "tier": "hard",
+    "repeat": 3,
+    "mode": "demo",
+    "id": "A4",
+    "purpose": "Unknown event rejected",
+    "diff": {
+      "result": {
+        "expected": null,
+        "actual": 0
+      },
+      "error": {
+        "expected": "22023",
+        "actual": null
+      }
+    },
+    "variant": "baseline"
+  }
+]

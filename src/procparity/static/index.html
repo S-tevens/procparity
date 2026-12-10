@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f8">
+  <title>ProcParity — Migration review</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" type="module"></script>
+</head>
+<body class="workspace">
+  <header class="top">
+    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">⇄</span>ProcParity</a>
+    <nav class="workspace-nav" aria-label="Workspace">
+      <button id="overview-nav" type="button">Overview</button>
+      <button id="migration-nav" type="button">New migration</button>
+      <a href="/assets/showcase.html">Live demo ↗</a>
+      <a href="/docs" target="_blank" rel="noopener">API docs ↗</a>
+    </nav>
+  </header>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-heading"><h2>Runs</h2><button id="new" class="button small" type="button">+ New run</button></div>
+      <nav id="runs" aria-label="Migration runs"></nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div id="notice" role="alert" hidden></div>
+      <section id="overview" hidden>
+        <div class="overview-heading"><div class="intro"><h1>Migration overview</h1><p>Track verification runs and inspect their release evidence.</p></div><button type="button" class="button primary" id="overview-new">+ New migration</button></div>
+        <div id="overview-grid" class="overview-grid"></div>
+      </section>
+      <section id="setup" hidden>
+        <div class="intro"><h1>Start a migration</h1><p>Compare a PostgreSQL routine with a Python implementation, then review the executed evidence.</p></div>
+        <div class="segmented" aria-label="Fixture source">
+          <button id="samples-tab" class="is-active" type="button" aria-pressed="true">Sample library</button>
+          <button id="upload-tab" type="button" aria-pressed="false">Upload SQL</button>
+        </div>
+        <form id="create">
+          <fieldset id="sample-field">
+            <legend>Select a sample</legend>
+            <div id="sample-grid" class="sample-grid"></div>
+          </fieldset>
+          <fieldset id="upload-field" hidden disabled>
+            <legend>PostgreSQL fixture</legend>
+            <label>Name <input id="title" required maxlength="120" placeholder="e.g. Invoice eligibility"></label>
+            <div class="upload-grid">
+              <label>Routine SQL <input id="source-file" type="file" accept=".sql,text/plain"><textarea id="source" required spellcheck="false" rows="7" placeholder="CREATE FUNCTION …"></textarea></label>
+              <label>Schema SQL <input id="schema-file" type="file" accept=".sql,text/plain"><textarea id="schema" spellcheck="false" rows="7" placeholder="CREATE TABLE …"></textarea></label>
+              <label>Seed SQL <input id="seed-file" type="file" accept=".sql,text/plain"><textarea id="seed" spellcheck="false" rows="7" placeholder="INSERT INTO …"></textarea></label>
+            </div>
+            <label class="check"><input id="ordered" type="checkbox"> The routine guarantees result row order</label>
+          </fieldset>
+          <section class="settings panel">
+            <label>Migration owner <input id="owner" maxlength="120" placeholder="e.g. Priya Shah"></label>
+            <label>Change ticket <input id="change-ticket" maxlength="80" placeholder="e.g. MIG-247"></label>
+            <label>Migration mode <select id="mode"><option value="demo">Authored demo · no credentials</option><option value="gemini">Gemini migration</option></select></label>
+            <label class="check"><input id="mutations" type="checkbox" checked> Run mutation checks</label>
+            <details><summary>Add your own test inputs</summary><label>JSON array of cases<textarea id="inputs" rows="3" spellcheck="false" placeholder='[{"args": ["0.10"], "purpose": "Half-cent rounding"}]'></textarea></label></details>
+          </section>
+          <div class="form-tail"><p id="mode-help"></p><button type="submit" id="start" class="button primary">Run migration <span aria-hidden="true">→</span></button></div>
+        </form>
+      </section>
+      <section id="run-view" hidden aria-live="polite"></section>
+    </main>
+  </div>
+</body>
+</html>

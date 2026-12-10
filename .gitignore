@@ -26,3 +26,7 @@ tmp/
 Thumbs.db
 .vscode/
 .idea/
+
+# Build metadata
+*.egg-info/
+var/
