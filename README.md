@@ -216,7 +216,7 @@ Open <http://localhost:8501> for the workspace, or <http://localhost:8501/docs> 
 
 To use live Gemini, copy `.env.example` to `.env`, set `GEMINI_MODEL` and `GEMINI_API_KEY`, and restart the app. For Vertex AI, set `USE_VERTEX=true`, a project and location, and make application default credentials available to the app process. Gemini mode supports both bundled samples and uploads. Upload one PL/pgSQL function or procedure and any schema and seed it needs. Use public or synthetic data.
 
-For native development with Python 3.11 or newer, point `DATABASE_URL` at a disposable PostgreSQL server with an administrative fixture-creation role. On Linux install `libseccomp2`.
+Native development is **Linux only**: the Python sandbox uses the `resource` module and `libseccomp.so.2`, which Windows and macOS do not provide. On Windows or macOS use Docker Compose. For native Linux development with Python 3.11 or newer, install `libseccomp2` and point `DATABASE_URL` at a disposable PostgreSQL server with an administrative fixture-creation role.
 
 ```bash
 python3 -m venv .venv
@@ -224,6 +224,21 @@ source .venv/bin/activate
 pip install -e '.[test]'
 uvicorn procparity.api:app --port 8501
 ```
+
+### Run the tests
+
+The integration tests need PostgreSQL and the Linux sandbox, so run them inside the app container (this works on Windows, macOS and Linux):
+
+```bash
+docker compose up --build --wait
+docker compose cp tests app:/tmp/procparity-tests
+docker compose exec -T app python -m venv --system-site-packages /tmp/test-env
+docker compose exec -T app /tmp/test-env/bin/pip install "pytest>=8,<10"
+docker compose exec -T app /tmp/test-env/bin/python -m pytest -q /tmp/procparity-tests
+python eval/smoke_demo.py
+```
+
+In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first so container paths such as `/tmp/...` are not rewritten.
 
 ### Run the evaluation
 

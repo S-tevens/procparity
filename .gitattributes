@@ -1,0 +1,6 @@
+# Keep LF endings in the repo and in Docker-mounted files on every OS.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary
