@@ -90,6 +90,14 @@ def create_app(store=None):
     app = FastAPI(title="ProcParity", version="0.1.0", lifespan=lifespan)
     app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 
+    @app.middleware("http")
+    async def revalidate_assets(request, call_next):
+        # Revalidate pages and assets on each load (ETag keeps it cheap), so an update never shows stale styles.
+        response = await call_next(request)
+        if request.url.path.startswith("/assets/") or request.url.path in ("/", "/showcase", "/safety"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(STATIC / "index.html")

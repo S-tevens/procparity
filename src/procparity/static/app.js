@@ -1238,9 +1238,33 @@ function modeHelp() {
   $("start").textContent = busy ? "Starting…" : "Run check";
 }
 
+/** The Gemini sparkle: blue-to-purple when a key is configured, grey when not. */
+function geminiMark(active) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", `gemini-mark${active ? "" : " off"}`);
+  svg.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS(ns, "defs");
+  const gradient = document.createElementNS(ns, "linearGradient");
+  gradient.id = "gemini-gradient";
+  for (const [key, value] of [["x1", "2"], ["y1", "22"], ["x2", "22"], ["y2", "2"], ["gradientUnits", "userSpaceOnUse"]]) gradient.setAttribute(key, value);
+  for (const [offset, color] of [["0", "#1c7dff"], ["0.55", "#6c8dff"], ["1", "#c48cff"]]) {
+    const stop = document.createElementNS(ns, "stop");
+    stop.setAttribute("offset", offset); stop.setAttribute("stop-color", color);
+    gradient.append(stop);
+  }
+  defs.append(gradient);
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M12 2C12.6 7.5 16.5 11.4 22 12C16.5 12.6 12.6 16.5 12 22C11.4 16.5 7.5 12.6 2 12C7.5 11.4 11.4 7.5 12 2Z");
+  path.setAttribute("fill", active ? "url(#gemini-gradient)" : "currentColor");
+  svg.append(defs, path);
+  return svg;
+}
+
 function engineStatus() {
   const ok = config.gemini_available;
-  $("engine").replaceChildren(el("span", undefined, `dot ${ok ? "same" : "wait"}`),
+  $("engine").replaceChildren(geminiMark(ok),
     append(el("span"), el("strong", ok ? "Gemini connected" : "Gemini not set up"), el("small", ok ? "Live translation available" : "Prepared translations only")));
 }
 
