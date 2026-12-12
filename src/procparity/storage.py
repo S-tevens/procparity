@@ -62,7 +62,8 @@ class Store:
                 "SELECT id,title,mode,created,updated,state,stage,error FROM runs ORDER BY created DESC LIMIT 100"
             )]
 
-    def get(self, run_id):
+    def get(self, run_id, evidence=False):
+        """evidence=True keeps the typed characterization that exports replay."""
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
         if row is None:
@@ -70,7 +71,7 @@ class Store:
         record = dict(row)
         record["events"] = json.loads(record["events"])
         result = json.loads(record["result"]) if record["result"] else None
-        if result:
+        if result and not evidence:
             result.pop("characterization", None)
         record["result"] = result
         return record

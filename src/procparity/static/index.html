@@ -44,7 +44,11 @@
             <h1 id="home-title">Does the Python do what the SQL did?</h1>
             <p class="lede">ProcParity runs a PostgreSQL routine and its Python translation on the same inputs and the same starting data, then shows every place they disagree before you accept the change.</p>
           </div>
-          <button type="button" class="button primary" id="overview-new" data-icon="plus">Start a new check</button>
+          <div class="hero-actions">
+            <button type="button" class="button primary" id="overview-new" data-icon="plus">Start a new check</button>
+            <button type="button" class="button" id="overview-batch" data-icon="layers">Check every sample</button>
+            <a class="button" id="overview-report" href="/api/batches/report" target="_blank" rel="noopener" data-icon="download">Open dashboard page</a>
+          </div>
         </div>
         <ol class="how">
           <li><strong>Pick a routine</strong><p>Use a sample, or upload your own PL/pgSQL with its tables and starting data.</p></li>

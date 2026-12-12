@@ -16,6 +16,7 @@ from .execution import validate
 from .export import bundle, export_ready
 from .models import ModelFailure, configured
 from .pipeline import run_pipeline, verify_edit
+from .report import dashboard
 from .samples import catalog, fixture
 from .storage import Conflict, Store
 
@@ -32,6 +33,14 @@ class CreateRun(BaseModel):
     seed: str = Field(default="", max_length=120_000)
     ordered: bool = False
     tests: list[TestInput] = Field(default_factory=list, max_length=18)
+    mutations: bool = True
+    owner: str = Field(default="", max_length=120)
+    change_ticket: str = Field(default="", max_length=80)
+
+
+class CreateBatch(BaseModel):
+    mode: Literal["demo", "gemini"] = "demo"
+    sample_ids: list[str] = Field(default_factory=list, max_length=40)
     mutations: bool = True
     owner: str = Field(default="", max_length=120)
     change_ticket: str = Field(default="", max_length=80)
@@ -133,6 +142,34 @@ def create_app(store=None):
         )
         return store.get(run_id)
 
+    @app.post("/api/batches", status_code=202)
+    def start_batch(payload: CreateBatch, request: Request):
+        """Start one run per sample (all samples when none are named); they share the run board."""
+        ids = payload.sample_ids or [item["id"] for item in catalog()]
+        unknown = [key for key in ids if key not in {item["id"] for item in catalog()}]
+        if unknown:
+            raise HTTPException(404, f"Unknown sample: {unknown[0]}")
+        return [start(CreateRun(mode=payload.mode, sample_id=key, mutations=payload.mutations,
+                                owner=payload.owner, change_ticket=payload.change_ticket), request)
+                for key in dict.fromkeys(ids)]
+
+    @app.get("/api/batches/report", include_in_schema=False)
+    def batch_report(ids: str = Query(default="", max_length=4000)):
+        """A one-page dashboard of finished runs (the most recent 24 when no ids are given)."""
+        chosen = [item for item in ids.split(",") if item] or [run["id"] for run in store.list()[:24]]
+        runs = []
+        for run_id in chosen:
+            try:
+                record = store.get(run_id)
+            except KeyError:
+                continue
+            if record["result"]:
+                runs.append({"name": record["title"], "result": record["result"]})
+            elif record["state"] == "failed":
+                runs.append({"name": record["title"], "error": record["error"] or "Run failed"})
+        modes = {run["result"]["mode"] for run in runs if "result" in run}
+        return Response(dashboard(runs, modes.pop() if len(modes) == 1 else "mixed"), media_type="text/html")
+
     @app.get("/api/runs/{run_id}")
     def read(run_id: str):
         try:
@@ -169,7 +206,10 @@ def create_app(store=None):
 
     @app.get("/api/runs/{run_id}/export")
     def export(run_id: str, format: Literal["md", "pdf"] = Query(default="md")):
-        result = read(run_id)["result"]
+        try:
+            result = store.get(run_id, evidence=True)["result"]
+        except KeyError:
+            raise HTTPException(404, "Run not found") from None
         if not result or not export_ready(result):
             raise HTTPException(409, "Accept the current candidate before exporting.")
         data = bundle(result, format)

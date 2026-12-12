@@ -148,6 +148,31 @@ class Database:
             self.__exit__()
             raise
 
+    def known_values(self, kind, limit=3):
+        """Values of one PostgreSQL type already present in the starting data, JSON-ready."""
+        if not hasattr(self, "_known"):
+            self._known = {}
+        if kind not in self._known:
+            found = []
+            with self.connect(self.template) as conn:
+                columns = conn.execute(
+                    "SELECT table_name, column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND data_type = %s ORDER BY table_name, ordinal_position",
+                    (kind,),
+                ).fetchall()
+                for table, column in columns:
+                    found += [row[0] for row in conn.execute(sql.SQL(
+                        "SELECT DISTINCT {col} FROM public.{tab} WHERE {col} IS NOT NULL ORDER BY 1 LIMIT 3"
+                    ).format(col=sql.Identifier(column), tab=sql.Identifier(table))).fetchall()]
+                    if len(found) >= limit:
+                        break
+            self._known[kind] = [
+                value.isoformat() if hasattr(value, "isoformat") else
+                str(value) if kind == "numeric" else value
+                for value in found[:limit]
+            ]
+        return self._known[kind]
+
     def grant_database(self, admin, name):
         database = sql.Identifier(name)
         admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))

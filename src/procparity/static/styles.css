@@ -188,6 +188,7 @@ details[open] > summary { margin-bottom: 10px; }
 /* ---------- home ---------- */
 .home-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; flex-wrap: wrap; margin-bottom: 20px; }
 .home-hero h1 { font-size: 30px; max-width: 24ch; }
+.hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lede { color: var(--muted); max-width: 64ch; margin-top: 8px; font-size: 15px; }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; counter-reset: how; }
 .how li { list-style: none; counter-increment: how; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 16px; }
@@ -489,6 +490,10 @@ pre.json { font: 12px/1.6 var(--mono); background: var(--shell); border: 1px sol
 .compare .py h4 { color: var(--py); }
 .compare pre { margin: 0; font: 15px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .observation + .observation { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.why { border-left: 3px solid var(--wait); background: var(--wait-bg); border-radius: 0 var(--r-item) var(--r-item) 0; padding: 10px 14px; }
+.why h4 { color: var(--wait); font-size: 12.5px; margin: 0 0 4px; }
+.why p { margin: 0; font-size: 13.5px; line-height: 1.55; max-width: 72ch; }
+.why p + p { margin-top: 6px; }
 
 /* activity timeline (ref: Activity) */
 .timeline { display: grid; }

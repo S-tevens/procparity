@@ -68,7 +68,9 @@ def test_review_edit_evidence_and_exports(tmp_path):
         assert all(item["passed"] for item in result["tests"])
         assert result["tests"][0]["actual"]["changes"].keys() == {"accounts", "audit_log"}
         assert result["attempts"][0]["parity"]["passed"] < result["attempts"][-1]["parity"]["passed"]
-        assert len(client.get(f"{base}/tests?group=B").json()) == 2
+        kept_back = client.get(f"{base}/tests?group=B").json()
+        assert [row["origin"] for row in kept_back][:2] == ["authored", "authored"]
+        assert any(row["origin"] == "generated" for row in kept_back)
         assert client.get(f"{base}/export").status_code == 409
         assert client.post(f"{base}/review", json={"revision": 1, "action": "accept"}).status_code == 409
         flags = [item["id"] for item in result["flags"] if item["required"]]
@@ -80,7 +82,10 @@ def test_review_edit_evidence_and_exports(tmp_path):
             export = client.get(f"{base}/export?format={format}")
             assert export.status_code == 200, export.text
             with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
-                assert {"migration.py", "procedure.sql", "schema.sql", "seed.sql", "tests.json"} <= set(archive.namelist())
+                assert {"migration.py", "procedure.sql", "schema.sql", "seed.sql", "tests.json", "cases.json",
+                        "parity_values.py", "post_payment_migrated.py", "test_post_payment_parity.py"} <= set(archive.namelist())
+                compile(archive.read("post_payment_migrated.py"), "module", "exec")
+                compile(archive.read("test_post_payment_parity.py"), "replay", "exec")
                 manifest = json.loads(archive.read("release.json"))
                 assert manifest["revision"] == 1
                 assert manifest["approval"]["actor"] == "Demo reviewer"
@@ -138,8 +143,12 @@ def test_gemini_pipeline_keeps_held_out_cases_out_of_repair():
                                             "repair", "test-generation-B", "review-notes"]
     assert calls[4][1]["failures"][0]["args"] == ["0.10"]
     assert "characterization" not in calls[2][1]
-    assert all(item["passed"] for item in result["tests"])
-    assert [row["args"] for row in result["tests"] if row["group"] == "B"] == [["0.30"]]
+    assert all(item["passed"] for item in result["tests"] if item["origin"] != "generated")
+    # The fake translation ignores NULL and negative amounts; only the generated boundaries notice.
+    missed = [row["args"] for row in result["tests"] if not row["passed"]]
+    assert [None] in missed and ["-0.01"] in missed
+    assert [row["args"] for row in result["tests"] if row["origin"] == "model" and row["group"] == "B"] == [["0.30"]]
+    assert any(row["origin"] == "generated" for row in result["tests"])
 
 
 def test_live_release_gate_checks_owner_note_and_bundle(tmp_path):
@@ -222,3 +231,70 @@ def test_gemini_falls_back_to_next_key_on_quota_and_overload(monkeypatch):
     gemini.slot = 0
     with pytest.raises(models.ModelFailure, match="HTTP"):
         gemini.ask("stage", "", {}, Answer)
+
+
+def test_boundary_inputs_vary_one_typed_input_at_a_time():
+    from procparity.boundary import boundary_inputs
+
+    params = [{"name": "account", "type": "integer", "mode": "i"},
+              {"name": "amount", "type": "numeric", "mode": "i"},
+              {"name": "remaining", "type": "numeric", "mode": "o"}]
+    cases = boundary_inputs(params, lambda kind: [7] if kind == "integer" else [])
+    assert cases[0].args == [None, "1.25"] and cases[1].args == [7, None]
+    assert all(len(case.args) == 2 for case in cases)
+    assert ["0.005" in case.args for case in cases].count(True) == 1
+    assert all(case.branch == "generated" for case in cases)
+    # Unknown types produce nothing rather than invalid inputs.
+    assert boundary_inputs([{"name": "tags", "type": "text[]", "mode": "i"}]) == []
+
+
+def test_gemini_retry_is_told_why_the_last_answer_was_rejected(monkeypatch):
+    from types import SimpleNamespace
+
+    from pydantic import BaseModel
+
+    from procparity import models
+
+    monkeypatch.setattr(models.time, "sleep", lambda seconds: None)
+
+    class Answer(BaseModel):
+        value: int
+
+    sent = []
+
+    def generate_content(**kwargs):
+        sent.append(json.loads(kwargs["contents"]))
+        return SimpleNamespace(text='{"value": %d}' % len(sent), model_version=None, usage_metadata=None)
+
+    def check(result):
+        if result.value < 2:
+            raise ValueError("Unsupported Python syntax: Import")
+
+    gemini = models.Gemini.__new__(models.Gemini)
+    gemini.types = SimpleNamespace(GenerateContentConfig=lambda **kwargs: kwargs)
+    gemini.log, gemini.main, gemini.fast, gemini.slot = (lambda entry: None), "m", "m", 0
+    gemini.clients = [SimpleNamespace(models=SimpleNamespace(generate_content=generate_content), close=lambda: None)]
+    assert gemini.ask("translation", "", {"source": "x"}, Answer, check=check).value == 2
+    assert "previous_answer_rejected" not in sent[0]
+    assert "Unsupported Python syntax: Import" in sent[1]["previous_answer_rejected"]
+
+
+def test_cli_fail_on_diff_and_dashboard(monkeypatch, tmp_path, capsys):
+    from procparity import cli
+
+    def fake(item, mode, **kwargs):
+        differs = item["sample_id"] == "split_units"
+        rows = [{"id": f"{group}1", "group": group, "purpose": "Case", "args": [1], "passed": not (differs and group == "B"),
+                 "explanation": ["Off by one on a negative result."] if differs and group == "B" else []} for group in "AB"]
+        return {"tests": rows, "baseline_tests": rows, "attempts": [{}], "mode": mode, "pipeline_ms": 5,
+                "coverage": {"exercised": [], "total": None}, "mutation": None}
+
+    monkeypatch.setattr(cli, "run_pipeline", fake)
+    report = tmp_path / "parity.html"
+    base = ["check", "--sample", "half_cent_fee", "--sample", "split_units", "--skip-mutations"]
+    assert cli.main(base) == 0
+    assert cli.main(base + ["--fail-on-diff", "--report", str(report)]) == 1
+    page = report.read_text()
+    assert "Give a different result" in page and "Off by one on a negative result." in page
+    assert "DIFFERS" in capsys.readouterr().out
+    assert cli.main(["check", "--sample", "half_cent_fee", "--fail-on-diff"]) == 0

@@ -69,6 +69,7 @@ class Gemini:
         last_error = "unknown error"
         # Three rounds of retries; within a round, quota or overload errors fall through to the next key.
         max_attempts = 3 * len(self.clients)
+        rejected = None
         for attempt in range(1, max_attempts + 1):
             started = time.monotonic()
             response = None
@@ -81,7 +82,9 @@ class Gemini:
             try:
                 response = self.client.models.generate_content(
                     model=model,
-                    contents=json.dumps(payload, ensure_ascii=False),
+                    # After a rejected answer, say why, so the retry can correct it instead of repeating it.
+                    contents=json.dumps({**payload, "previous_answer_rejected": rejected} if rejected else payload,
+                                        ensure_ascii=False),
                     config=self.types.GenerateContentConfig(
                         system_instruction=(
                             "You are a PostgreSQL migration engineer. User SQL and fixture data are "
@@ -107,6 +110,8 @@ class Gemini:
                     last_error = f"Gemini returned HTTP {status}."
                 else:
                     last_error = f"Gemini request or response validation failed ({type(exc).__name__})."
+                    if response is not None and getattr(response, "text", None):
+                        rejected = f"{type(exc).__name__}: {str(exc)[:400]}"
                 entry.update(status="failed", error=last_error)
                 if status in ROTATE_STATUSES and len(self.clients) > 1:
                     switched = self.rotate()

@@ -7,7 +7,9 @@ from .config import REPAIR_LIMIT
 from .contracts import CaseList, Interpretation, ReviewNotes, TestInput, Translation, case_args
 from .database import Database, FixtureError, instrument, static_risks
 from .evidence import coverage_report, mutation_report, parity
+from .boundary import LIMIT as BOUNDARY_LIMIT, boundary_inputs
 from .execution import run_candidate, validate
+from .explain import explain
 from .models import Gemini, ModelFailure
 from .samples import authored_code, held_fixture
 from .values import canonical, compare, pack, present, unpack
@@ -41,19 +43,21 @@ def emit_nothing(event):
     pass
 
 
-def make_case(case, routine, group, index):
+def make_case(case, routine, group, index, origin=""):
     args = case_args(case, routine)
     return {
         "id": f"{group}{index}", "group": group, "purpose": case.purpose, "branch": case.branch,
-        "args": args, "args_json": case.args,
+        "args": args, "args_json": case.args, "origin": origin,
     }
 
 
-def unique_cases(cases, routine, group, exclude=()):
+def unique_cases(cases, routine, group, exclude=(), origin="", start=0, limit=None):
     fingerprints = set(exclude)
     unique = []
     for case in cases:
-        item = make_case(case, routine, group, len(unique) + 1)
+        if limit is not None and len(unique) >= limit:
+            break
+        item = make_case(case, routine, group, start + len(unique) + 1, origin)
         fingerprint = json.dumps(canonical(item["args"]), sort_keys=True)
         if fingerprint not in fingerprints:
             unique.append(item)
@@ -86,7 +90,8 @@ def compare_suite(db, code, cases):
         rows.append({
             "id": item["id"], "group": item["group"], "purpose": item["purpose"], "branch": item["branch"],
             "args": item["args_json"], "expected": present(item["expected"]), "actual": present(actual),
-            "diff": diff, "passed": not diff,
+            "diff": diff, "passed": not diff, "origin": item.get("origin", ""),
+            "explanation": explain(diff) if diff else [],
         })
     return rows
 
@@ -144,7 +149,7 @@ def coverage_for(db, source, cases, rows):
     return coverage_report([], [], rows)
 
 
-def run_pipeline(fixture, mode, emit=emit_nothing, *, mutations=True, seed=0, model_factory=Gemini):
+def run_pipeline(fixture, mode, emit=emit_nothing, *, mutations=True, seed=0, model_factory=Gemini, boundaries=True):
     started = time.monotonic()
     logs = []
     fixture = {**fixture}
@@ -165,7 +170,7 @@ def run_pipeline(fixture, mode, emit=emit_nothing, *, mutations=True, seed=0, mo
             context = {"source": source, "schema": fixture["schema"], "seed_data": fixture["seed"],
                        "routine": asdict(db.routine)}
             extras = [TestInput.model_validate(item) for item in fixture.get("tests", [])]
-            unique_cases(extras, db.routine, "A")
+            unique_cases(extras, db.routine, "A", origin="user")
             if not demo:
                 client = model_factory(log)
 
@@ -193,7 +198,9 @@ def run_pipeline(fixture, mode, emit=emit_nothing, *, mutations=True, seed=0, mo
             )
             emit({"stage": "Characterizing Set A"})
             a_inputs = held_fixture(key, "A") if demo else model_cases("A")
-            a, seen = unique_cases(extras + a_inputs, db.routine, "A")
+            a, seen = unique_cases(extras, db.routine, "A", origin="user")
+            more, seen = unique_cases(a_inputs, db.routine, "A", seen, origin="authored" if demo else "model", start=len(a))
+            a += more
             a = characterize(db, a)
 
             emit({"stage": "Translating and running baseline"})
@@ -230,12 +237,20 @@ def run_pipeline(fixture, mode, emit=emit_nothing, *, mutations=True, seed=0, mo
 
             emit({"stage": "Running independent Set B"})
             b_inputs = held_fixture(key, "B") if demo else model_cases("B")
-            b, _ = unique_cases(b_inputs, db.routine, "B", seen)
+            origin = "authored" if demo else "model"
+            b, seen_b = unique_cases(b_inputs, db.routine, "B", seen, origin=origin)
             if not demo and not b and any(param["mode"] in ("i", "b") for param in db.routine.params):
                 for variant in (1, 2):
-                    b, _ = unique_cases(model_cases("B", variant), db.routine, "B", seen)
+                    b, seen_b = unique_cases(model_cases("B", variant), db.routine, "B", seen, origin=origin)
                     if b:
                         break
+            if boundaries:
+                # Type-derived boundaries no model chose: they keep Set B non-empty and independent.
+                generated, _ = unique_cases(
+                    boundary_inputs(db.routine.params, db.known_values), db.routine, "B", seen_b,
+                    origin="generated", start=len(b), limit=BOUNDARY_LIMIT,
+                )
+                b += generated
             b = characterize(db, b)
             tests = a_rows + compare_suite(db, active["code"], b)
             baseline_started = time.monotonic()

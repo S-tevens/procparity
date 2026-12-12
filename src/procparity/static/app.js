@@ -463,7 +463,7 @@ async function renderOverview() {
   }));
   if (page !== "overview") return;
   renderRunLinks();
-  host.replaceChildren(resultsGrid(runs.slice(0, 8)), board(runs.slice(0, 24)));
+  host.replaceChildren(...[resultsGrid(runs.slice(0, 8)), board(runs.slice(0, 24))].filter(Boolean));
 }
 
 /** One row of squares per run, like a posture map: every test, same or different. */
@@ -944,6 +944,11 @@ function differencesView(result) {
   }
   const observed = affectedObservations(pick.diff);
   const detail = append(el("div"), el("h3", `${pick.id}: ${pick.purpose}`), spaced(append(el("p", undefined, "hint"), "Input: ", el("code", args(pick))), 4));
+  if (pick.explanation?.length) {
+    const why = append(el("div", undefined, "why"), el("h4", "Likely cause"));
+    for (const reason of pick.explanation) why.append(el("p", reason));
+    detail.append(spaced(why, 12));
+  }
   for (const item of observed) {
     const block = spaced(append(el("div", undefined, "observation"), el("h3", item.label),
       append(el("div", undefined, "compare"),
@@ -1143,9 +1148,9 @@ function decisionView(result, s) {
       `${s.decision.action === "accept" ? "Accepted" : "Rejected"} by ${s.decision.actor || "a reviewer"}, ${new Date(s.decision.time).toLocaleString()}${s.decision.note ? `. Note: ${s.decision.note}` : ""}`));
   }
   if (s.decision?.action === "accept") {
-    decide.append(spaced(el("p", "Download the evidence: the SQL, the accepted Python, every test and its results. Anyone can replay it.", "hint")),
+    decide.append(spaced(el("p", "Download the release bundle: the accepted Python as a ready module, a pytest file that replays every test against PostgreSQL, the SQL, and the evidence report.", "hint")),
       spaced(append(el("div", undefined, "actions"),
-        ...[["md", "Download evidence (Markdown)"], ["pdf", "Download evidence (PDF)"]].map(([format, label]) => {
+        ...[["md", "Download bundle (Markdown report)"], ["pdf", "Download bundle (PDF report)"]].map(([format, label]) => {
           const link = append(el("a", undefined, "button"), icon("download"), label); link.href = `/api/runs/${record.id}/export?format=${format}`; return link;
         }))));
   } else {
@@ -1240,6 +1245,19 @@ function engineStatus() {
 
 for (const node of document.querySelectorAll("[data-icon]")) node.prepend(icon(node.dataset.icon));
 for (const id of ["new", "migration-nav", "overview-new"]) $(id).addEventListener("click", () => showSetup(true));
+$("overview-batch").addEventListener("click", async (event) => {
+  const trigger = event.currentTarget;
+  trigger.disabled = true;
+  try {
+    const started = await api("/api/batches", { method: "POST", body: JSON.stringify({ mode: "demo", mutations: false }) });
+    notify({ title: `Started ${plural(started.length, "check")}`, text: "One per sample. Each moves across the board as it finishes." });
+    await refreshList();
+  } catch (error) {
+    setNotice(error.message);
+  } finally {
+    trigger.disabled = false;
+  }
+});
 $("overview-nav").addEventListener("click", () => showOverview(true));
 $("samples-tab").addEventListener("click", () => setSource("sample"));
 $("upload-tab").addEventListener("click", () => setSource("upload"));

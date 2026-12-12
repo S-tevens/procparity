@@ -15,3 +15,9 @@ CREATE TABLE payments (
     amount numeric NOT NULL,
     paid_on date NOT NULL
 );
+CREATE TABLE invoices (
+    id integer PRIMARY KEY,
+    account_id integer NOT NULL REFERENCES accounts(id),
+    due_on date NOT NULL,
+    amount numeric NOT NULL
+);
