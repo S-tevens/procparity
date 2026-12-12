@@ -1,0 +1,312 @@
+[
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A1",
+    "purpose": "Standard integer division without remainder",
+    "diff": {
+      "result": {
+        "expected": 20,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A2",
+    "purpose": "Integer division resulting in truncated remainder",
+    "diff": {
+      "result": {
+        "expected": 3,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A3",
+    "purpose": "Zero units divided by positive buckets",
+    "diff": {
+      "result": {
+        "expected": 0,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A4",
+    "purpose": "Negative units divided by positive buckets",
+    "diff": {
+      "result": {
+        "expected": -5,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A5",
+    "purpose": "Division by zero buckets raises exception",
+    "diff": {
+      "error": {
+        "expected": "22012",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A6",
+    "purpose": "Null units parameter returns null",
+    "diff": {
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A7",
+    "purpose": "Null buckets parameter returns null",
+    "diff": {
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "A8",
+    "purpose": "Both parameters null returns null",
+    "diff": {
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B1",
+    "purpose": "Division by zero buckets raises exception",
+    "diff": {
+      "error": {
+        "expected": "22012",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B2",
+    "purpose": "Exact division of positive integers",
+    "diff": {
+      "result": {
+        "expected": 25,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B3",
+    "purpose": "Division with negative units",
+    "diff": {
+      "result": {
+        "expected": -3,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B4",
+    "purpose": "Division with negative buckets",
+    "diff": {
+      "result": {
+        "expected": -4,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B5",
+    "purpose": "Generated boundary: units = NULL, others typical",
+    "diff": {
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B6",
+    "purpose": "Generated boundary: buckets = NULL, others typical",
+    "diff": {
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B7",
+    "purpose": "Generated boundary: units = 0, others typical",
+    "diff": {
+      "result": {
+        "expected": 0,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B8",
+    "purpose": "Generated boundary: buckets = 0, others typical",
+    "diff": {
+      "error": {
+        "expected": "22012",
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B9",
+    "purpose": "Generated boundary: units = -1, others typical",
+    "diff": {
+      "result": {
+        "expected": -1,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  },
+  {
+    "sample": "split_units",
+    "tier": "easy",
+    "repeat": 1,
+    "mode": "gemini",
+    "id": "B10",
+    "purpose": "Generated boundary: buckets = -1, others typical",
+    "diff": {
+      "result": {
+        "expected": -1,
+        "actual": null
+      },
+      "error": {
+        "expected": null,
+        "actual": "python-error"
+      }
+    },
+    "variant": "baseline"
+  }
+]

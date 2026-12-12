@@ -275,6 +275,10 @@ make eval-live
 
 Each command runs the pipeline and baseline three times per sample and writes CSV metrics, JSONL run logs, structured failures and a Markdown summary under `eval/results/`. The live command requires Gemini configuration and writes to `eval/results/live/`. For native development use `python eval/run_eval.py --mode demo` or `--mode gemini`.
 
+### Live results
+
+[One-shot vs ProcParity on gemini-3.5-flash](eval/results/live-flash/comparison.md): 10 completed runs before the free-tier quota ran out, ProcParity at full parity on all 10, the one-shot on 9 (notes in [RUN-NOTES](eval/results/live-flash/RUN-NOTES.md)). The earlier [Flash-Lite run](eval/results/live/summary.md) shows the repair loop at work. Rebuild a table from any evaluation with `python eval/compare.py <results folder> --input-usd <rate> --output-usd <rate>`.
+
 ### Check from the command line or CI
 
 ```bash
