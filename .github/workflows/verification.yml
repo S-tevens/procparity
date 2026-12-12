@@ -25,7 +25,7 @@ jobs:
         run: |
           docker compose cp tests app:/tmp/procparity-tests
           docker compose exec -T app python -m venv --system-site-packages /tmp/test-env
-          docker compose exec -T app /tmp/test-env/bin/pip install 'pytest>=8,<10'
+          docker compose exec -T app /tmp/test-env/bin/pip install 'pytest>=8,<10' 'httpx>=0.28,<1' 'sqlalchemy>=2,<3'
           docker compose exec -T app /tmp/test-env/bin/python -m pytest -q /tmp/procparity-tests
       - name: Exercise the judge demo through HTTP
         run: python3 eval/smoke_demo.py

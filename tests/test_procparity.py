@@ -83,8 +83,10 @@ def test_review_edit_evidence_and_exports(tmp_path):
             assert export.status_code == 200, export.text
             with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
                 assert {"migration.py", "procedure.sql", "schema.sql", "seed.sql", "tests.json", "cases.json",
-                        "parity_values.py", "post_payment_migrated.py", "test_post_payment_parity.py"} <= set(archive.namelist())
+                        "parity_values.py", "post_payment_migrated.py", "post_payment_sqlalchemy.py",
+                        "test_post_payment_parity.py"} <= set(archive.namelist())
                 compile(archive.read("post_payment_migrated.py"), "module", "exec")
+                compile(archive.read("post_payment_sqlalchemy.py"), "module", "exec")
                 compile(archive.read("test_post_payment_parity.py"), "replay", "exec")
                 manifest = json.loads(archive.read("release.json"))
                 assert manifest["revision"] == 1

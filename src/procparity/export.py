@@ -11,16 +11,16 @@ from .evidence import parity
 
 VALUES_SOURCE = Path(__file__).with_name("values.py")
 
-MODULE = '''"""{name}: migrated from PostgreSQL and verified by ProcParity.
+MODULE = '''"""{name}: migrated from PostgreSQL and verified by ProcParity ({target} target).
 
 Revision {revision}, accepted by {actor} ({ticket}). {passed}/{total} recorded comparisons matched the
-original routine. Call {name}(conn, ...) with a psycopg 3 connection; it runs inside the
-caller's transaction, exactly as the verified candidate did.
+original routine. Call {name}(conn, ...) with {conn_doc}; it runs inside the caller's
+transaction, exactly as the verified candidate did.
 """
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, localcontext
 
-import psycopg
+{imports}
 
 
 class SqlError(Exception):
@@ -34,12 +34,35 @@ class SqlError(Exception):
 def fail(code):
     raise SqlError(code)
 
+{adapter}
+# ---- verified candidate, unchanged ----
+{code}
+# ---- end of verified candidate ----
 
+
+def {name}(conn, *args):
+    """Atomic like the PostgreSQL routine: if it raises, its writes are rolled back to a savepoint."""
+    database = {adapter_name}(conn)
+    # The sandbox verified this code with 4,096-digit Decimal precision.
+    with localcontext() as context:
+        context.prec = 4096
+        with database.atomic():
+            return migrate(database, list(args))
+'''
+
+TARGETS = {
+    "psycopg": {
+        "module": "{name}_migrated", "conn_doc": "a psycopg 3 connection", "imports": "import psycopg",
+        "adapter_name": "PostgresDatabase",
+        "adapter": '''
 class PostgresDatabase:
     """The db.execute interface the candidate was verified against: one statement, savepoint per query."""
 
     def __init__(self, conn):
         self.conn = conn
+
+    def atomic(self):
+        return self.conn.transaction()
 
     def execute(self, query, params=()):
         try:
@@ -50,78 +73,114 @@ class PostgresDatabase:
             if exc.sqlstate:
                 raise SqlError(exc.sqlstate) from exc
             raise
+''',
+    },
+    "sqlalchemy": {
+        "module": "{name}_sqlalchemy", "conn_doc": "a SQLAlchemy 2 Connection on the psycopg driver",
+        "imports": "from sqlalchemy.exc import DBAPIError", "adapter_name": "SqlAlchemyDatabase",
+        "adapter": '''
+class SqlAlchemyDatabase:
+    """db.execute over a SQLAlchemy Connection: the same SQL text and parameters, savepoint per query."""
 
+    def __init__(self, conn):
+        self.conn = conn
 
-# ---- verified candidate, unchanged ----
-{code}
-# ---- end of verified candidate ----
+    def atomic(self):
+        return self.conn.begin_nested()
 
-
-def {name}(conn, *args):
-    # The sandbox verified this code with 4,096-digit Decimal precision.
-    with localcontext() as context:
-        context.prec = 4096
-        return migrate(PostgresDatabase(conn), list(args))
-'''
+    def execute(self, query, params=()):
+        try:
+            with self.conn.begin_nested():
+                result = self.conn.exec_driver_sql(query, tuple(params))
+                return [list(row) for row in result.fetchall()] if result.returns_rows else []
+        except DBAPIError as exc:
+            code = getattr(exc.orig, "sqlstate", None)
+            if code:
+                raise SqlError(code) from exc
+            raise
+''',
+    },
+}
 
 TESTS = '''"""Replays the accepted ProcParity evidence for {name}, revision {revision}.
 
+    pip install "psycopg[binary]" pytest            # add sqlalchemy to also check the SQLAlchemy module
     PROCPARITY_TEST_DATABASE_URL=postgresql://user:pass@host/scratch pytest {test_file}
 
 Each case loads schema.sql and seed.sql into a temporary schema inside a transaction that is
 always rolled back, calls the migrated Python, and checks the result, any SQLSTATE and every
 table change against what the original PostgreSQL routine produced. Use a disposable database.
 """
+import importlib.util
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
 import pytest
-from psycopg import sql
 
 from parity_values import canonical, compare, sort_rows, unpack
-from {module} import SqlError, {name}
 
 HERE = Path(__file__).parent
 CASES = unpack(json.loads((HERE / "cases.json").read_text()))
 ORDERED = {ordered}
 URL = os.getenv("PROCPARITY_TEST_DATABASE_URL")
+TARGETS = ["psycopg"] + (["sqlalchemy"] if importlib.util.find_spec("sqlalchemy") else [])
 pytestmark = pytest.mark.skipif(not URL, reason="Set PROCPARITY_TEST_DATABASE_URL to a disposable PostgreSQL database")
 
 
-def snapshot(conn, tables):
-    return {{table: sort_rows(conn.execute(sql.SQL("SELECT * FROM {{}}").format(sql.Identifier(table))).fetchall())
-            for table in tables}}
-
-
-@pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
-def test_matches_postgresql(case):
-    with psycopg.connect(URL) as conn:
-        try:
-            conn.execute("CREATE SCHEMA pp_replay")
-            conn.execute("SET LOCAL search_path TO pp_replay")
-            conn.execute((HERE / "schema.sql").read_text())
-            conn.execute((HERE / "seed.sql").read_text())
-            tables = [row[0] for row in conn.execute(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'pp_replay' ORDER BY tablename")]
-            before = snapshot(conn, tables)
-            result, error = None, None
+@contextmanager
+def connection(target):
+    """Yields (run SQL text -> rows, the open connection, its module) and always rolls back."""
+    if target == "psycopg":
+        import {psycopg_module} as module
+        with psycopg.connect(URL) as conn:
+            def run(text):
+                cursor = conn.execute(text)
+                return cursor.fetchall() if cursor.description else []
             try:
-                with conn.transaction():
-                    result = {name}(conn, *case["args"])
-            except SqlError as exc:
-                error = exc.code
-            except psycopg.Error as exc:
-                error = exc.sqlstate
-            after = snapshot(conn, tables)
+                yield run, conn, module
+            finally:
+                conn.rollback()
+    else:
+        import sqlalchemy
+        import {sqlalchemy_module} as module
+        engine = sqlalchemy.create_engine(URL.replace("postgresql://", "postgresql+psycopg://", 1))
+        try:
+            with engine.connect() as conn:
+                def run(text):
+                    result = conn.exec_driver_sql(text)
+                    return [tuple(row) for row in result.fetchall()] if result.returns_rows else []
+                try:
+                    yield run, conn, module
+                finally:
+                    conn.rollback()
         finally:
-            conn.rollback()
+            engine.dispose()
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
+def test_matches_postgresql(case, target):
+    with connection(target) as (run, conn, module):
+        for statement in ("CREATE SCHEMA pp_replay", "SET LOCAL search_path TO pp_replay",
+                          (HERE / "schema.sql").read_text(), (HERE / "seed.sql").read_text()):
+            run(statement)
+        tables = [row[0] for row in run("SELECT tablename FROM pg_tables WHERE schemaname = 'pp_replay' ORDER BY tablename")]
+        snapshot = lambda: {{table: sort_rows(run(f'SELECT * FROM "{{table}}"')) for table in tables}}
+        before = snapshot()
+        result, error = None, None
+        try:
+            result = module.{name}(conn, *case["args"])
+        except module.SqlError as exc:
+            error = exc.code
+        after = snapshot()
     changes = {{table: {{"before": before[table], "after": after[table]}}
                for table in tables if canonical(before[table]) != canonical(after[table])}}
     expected = case["expected"]
     actual = {{"shape": expected["shape"], "result": result, "changes": changes, "error": error}}
-    assert compare(expected, actual, ORDERED) == {{}}, f"{{case['id']}} ({{case['purpose']}}) differs from PostgreSQL"
+    assert compare(expected, actual, ORDERED) == {{}}, f"{{case['id']}} ({{case['purpose']}}) differs from PostgreSQL on {{target}}"
 '''
 
 
@@ -131,25 +190,26 @@ def identifier(name):
 
 
 def replay_files(result):
-    """A standalone module and a pytest file that replays the recorded comparisons."""
+    """Ready modules (psycopg and SQLAlchemy) and a pytest file that replays the recorded comparisons."""
     name = identifier(result["routine"]["name"])
     decision = result["review"][-1] if result["review"] else {}
     suites = parity(result["tests"])
-    module = f"{name}_migrated"
     fields = {
-        "name": name, "module": module, "revision": result["revision"], "test_file": f"test_{name}_parity.py",
+        "name": name, "revision": result["revision"], "test_file": f"test_{name}_parity.py",
         "actor": decision.get("actor", "—"), "ticket": result["fixture"].get("release", {}).get("ticket", "no ticket"),
         "passed": suites["passed"], "total": suites["total"], "ordered": bool(result["routine"].get("ordered")),
     }
-    files = {
-        f"{module}.py": MODULE.format(**fields, code=result["candidate"]["code"].rstrip() + "\n"),
-        "parity_values.py": VALUES_SOURCE.read_text(),
-        fields["test_file"]: TESTS.format(**fields),
-    }
+    code = result["candidate"]["code"].rstrip() + "\n"
+    files = {}
+    for target, spec in TARGETS.items():
+        module = spec["module"].format(name=name)
+        fields[f"{target}_module"] = module
+        files[f"{module}.py"] = MODULE.format(**fields, **{key: value for key, value in spec.items() if key != "module"},
+                                              target=target, code=code)
+    files["parity_values.py"] = VALUES_SOURCE.read_text()
     if "characterization" in result:
+        files[fields["test_file"]] = TESTS.format(**fields)
         files["cases.json"] = json.dumps(result["characterization"], indent=1, ensure_ascii=False)
-    else:
-        files.pop(fields["test_file"])
     return files
 
 
@@ -183,7 +243,7 @@ def report(result):
                  for item in result["review"])
     name = identifier(result["routine"]["name"])
     lines += ["", "## Use the migrated code", "",
-              f"`{name}_migrated.py` holds the accepted Python with a psycopg 3 adapter. "
+              f"`{name}_migrated.py` (psycopg 3) and `{name}_sqlalchemy.py` (SQLAlchemy 2) hold the accepted Python. "
               f"`test_{name}_parity.py` replays every comparison above against a disposable PostgreSQL database:",
               "", f"    PROCPARITY_TEST_DATABASE_URL=postgresql://... pytest test_{name}_parity.py"]
     lines += ["", "## Limits", "",

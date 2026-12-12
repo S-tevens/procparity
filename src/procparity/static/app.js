@@ -1148,7 +1148,7 @@ function decisionView(result, s) {
       `${s.decision.action === "accept" ? "Accepted" : "Rejected"} by ${s.decision.actor || "a reviewer"}, ${new Date(s.decision.time).toLocaleString()}${s.decision.note ? `. Note: ${s.decision.note}` : ""}`));
   }
   if (s.decision?.action === "accept") {
-    decide.append(spaced(el("p", "Download the release bundle: the accepted Python as a ready module, a pytest file that replays every test against PostgreSQL, the SQL, and the evidence report.", "hint")),
+    decide.append(spaced(el("p", "Download the release bundle: the accepted Python as ready modules for psycopg and SQLAlchemy, a pytest file that replays every test against PostgreSQL, the SQL, and the evidence report.", "hint")),
       spaced(append(el("div", undefined, "actions"),
         ...[["md", "Download bundle (Markdown report)"], ["pdf", "Download bundle (PDF report)"]].map(([format, label]) => {
           const link = append(el("a", undefined, "button"), icon("download"), label); link.href = `/api/runs/${record.id}/export?format=${format}`; return link;
