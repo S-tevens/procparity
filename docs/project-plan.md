@@ -93,7 +93,7 @@ These go into the README and the review UI, so uncertainty is stated, not hidden
 
 ### 5.1 Components
 
-- **Web UI:** upload, procedure summary, test list, side-by-side diff, evidence panel, accept / edit / reject, export. Streamlit or a small React app. Streamlit is faster to build.
+- **Web UI:** upload, procedure summary, test list, side-by-side diff, evidence panel, accept / edit / reject, export. Built as HTML, CSS and JavaScript served by FastAPI (one port, no build step).
 - **API server:** FastAPI. Endpoints for create run, get run, list tests, review decision.
 - **Gemini service:** one module that wraps all model calls (summary, test generation, translation, repair, risk notes). It handles retries, timeouts, structured JSON output, token counting and error reporting.
 - **Test runner:** creates a fresh database from a template for each test (or rolls back a transaction), executes the original procedure and the Python function, captures output.
@@ -109,7 +109,7 @@ These go into the README and the review UI, so uncertainty is stated, not hidden
 | Service language | Python 3.11+ | psycopg for DB access |
 | LLM | Gemini via the Gemini API (or Vertex AI) | Record the exact model name per feature |
 | API | FastAPI | |
-| UI | Streamlit (fast) or React (nicer) | |
+| UI | HTML, CSS and JavaScript served by FastAPI | Chosen: one port, no build step |
 | Mutation testing | mutmut or cosmic-ray on the Python output | Confirm it works early |
 | Coverage of the original procedure | Statement tracing in PL/pgSQL (see section 9) | Hardest part; keep it approximate |
 | Packaging | docker compose | One command to start |
@@ -326,7 +326,7 @@ procparity/
     runner/                   # snapshots, execution, comparator
     evidence/                 # coverage, mutation, scoring
     api/                      # FastAPI app
-    ui/                       # Streamlit or React
+    static/                   # browser workspace (HTML, CSS, JS)
   eval/
     run_eval.py               # runs pipeline and baseline
     baseline.py
@@ -368,7 +368,7 @@ procparity/
 2. Target language: Python is the recommendation.
 3. Gemini access path: Gemini API free tier first, Vertex AI optional.
 4. Procedure set: which public sources, and how many authored ones.
-5. UI stack: Streamlit unless the team already knows React well.
+5. UI stack: decided, a static HTML/CSS/JS workspace served by FastAPI.
 6. Number of days and people, which sets how much of the stretch tier is realistic.
 
 ## 20. Open questions to confirm with the organisers

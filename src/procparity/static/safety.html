@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How ProcParity keeps generated code safe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <style>
+    :root { color-scheme: dark; --bg: #141518; --panel: #1c1d21; --raised: #25262b; --line: #2e3036; --text: #f4f4f5;
+      --muted: #9b9ca4; --faint: #6f707a; --blue: #5a90ff; --same: #4ccf7a; --differ: #f2626b; --py: #b48cff; --sql: #5cc6d3;
+      --sans: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, ui-monospace, monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+    main { max-width: 1040px; margin: 0 auto; padding: 28px 24px 72px; }
+    .back { display: inline-block; color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+    h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 14px; max-width: 22ch; }
+    .lede { color: var(--muted); font-size: 17px; max-width: 64ch; margin: 0 0 36px; }
+    code, pre { font-family: var(--mono); font-size: 13px; }
+    p code, li code { background: var(--raised); padding: 1px 6px; border-radius: 5px; }
+
+    /* The path a candidate travels: one ring per barrier, drawn as a spine. */
+    .path { list-style: none; margin: 0; padding: 0; position: relative; }
+    .path::before { content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; width: 2px;
+      background: linear-gradient(var(--py), var(--sql)); opacity: .55; }
+    .layer { position: relative; padding-left: 52px; margin-bottom: 26px; }
+    .layer .marker { position: absolute; left: 0; top: 2px; width: 32px; height: 32px; border-radius: 50%;
+      display: grid; place-items: center; font-weight: 600; font-size: 14px; background: var(--bg);
+      border: 2px solid var(--py); color: var(--text); }
+    .layer:nth-child(4) .marker, .layer:nth-child(5) .marker { border-color: var(--sql); }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px;
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; }
+    .card h2 { font-size: 18px; margin: 0 0 4px; }
+    .card .where { color: var(--faint); font-size: 13px; margin: 0 0 12px; }
+    .card ul { margin: 0; padding-left: 18px; }
+    .card li { margin: 0 0 6px; color: #d7d7db; }
+    .tried { border-left: 1px solid var(--line); padding-left: 22px; }
+    .tried h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
+    .attempt { margin: 0 0 12px; }
+    .attempt pre { margin: 0; background: var(--raised); border-radius: 8px 8px 0 0; padding: 8px 12px; color: #e9e3ff; white-space: pre-wrap; }
+    .attempt .outcome { margin: 0; border-radius: 0 0 8px 8px; padding: 7px 12px; font-size: 13px;
+      background: rgba(242, 98, 107, .12); color: #ffb3b8; font-family: var(--mono); }
+    .limits { margin-top: 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; }
+    .limits h2 { font-size: 18px; margin: 0 0 10px; }
+    .limits li { color: #d7d7db; margin-bottom: 6px; }
+    .note { color: var(--faint); font-size: 13px; margin-top: 28px; }
+    @media (max-width: 760px) {
+      .card { grid-template-columns: 1fr; }
+      .tried { border-left: 0; border-top: 1px solid var(--line); padding: 16px 0 0; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">Back to ProcParity</a>
+  <h1>How we keep generated code safe</h1>
+  <p class="lede">ProcParity runs Python that a model wrote and nobody has reviewed yet. Every candidate passes through five barriers, from outside in. The examples on the right are real candidates run against this build, with the outcome each one got.</p>
+
+  <ol class="path">
+    <li class="layer">
+      <span class="marker" aria-hidden="true">1</span>
+      <section class="card" aria-labelledby="l1">
+        <div>
+          <h2 id="l1">The code is read before it runs</h2>
+          <p class="where">AST check in <code>worker.py</code>, before any process starts</p>
+          <ul>
+            <li>Only an allowlist of Python syntax: no <code>import</code>, <code>class</code>, <code>lambda</code>, <code>with</code>, <code>global</code> or decorators.</li>
+            <li>Attributes must be on a short list of data methods (<code>quantize</code>, <code>append</code>, <code>isoformat</code>…). Anything starting with <code>_</code> is refused, which closes the <code>__class__</code> / <code>__subclasses__</code> escape.</li>
+            <li>Exactly one <code>migrate(db, args)</code>, plain helper functions, at most 50 KB.</li>
+            <li>The SQL side is checked too: one PL/pgSQL routine, no <code>SECURITY DEFINER</code> or <code>SET</code>; the schema may only create tables, and the seed may only insert.</li>
+          </ul>
+        </div>
+        <div class="tried">
+          <h3>Tried</h3>
+          <div class="attempt"><pre>import os</pre><p class="outcome">Unsupported Python syntax: Import</p></div>
+          <div class="attempt"><pre>().__class__.__bases__</pre><p class="outcome">Unavailable attribute: __bases__</p></div>
+        </div>
+      </section>
+    </li>
+    <li class="layer">
+      <span class="marker" aria-hidden="true">2</span>
+      <section class="card" aria-labelledby="l2">
+        <div>
+          <h2 id="l2">It runs in a process with nothing in reach</h2>
+          <p class="where">A fresh <code>python -I -B</code> worker per test, empty environment, throwaway working folder</p>
+          <ul>
+            <li>Empty <code>__builtins__</code>: only <code>Decimal</code>, dates, <code>fail()</code> and pure helpers such as <code>len</code>, <code>sum</code>, <code>sorted</code> are defined. <code>open</code>, <code>eval</code> and <code>__import__</code> do not exist.</li>
+            <li>The worker holds no database connection and no credentials. It can only print a request and read a reply.</li>
+            <li>The process runs as an unprivileged user and is killed when the test ends.</li>
+          </ul>
+        </div>
+        <div class="tried">
+          <h3>Tried</h3>
+          <div class="attempt"><pre>return open('/etc/passwd')</pre><p class="outcome">NameError: name 'open' is not defined</p></div>
+        </div>
+      </section>
+    </li>
+    <li class="layer">
+      <span class="marker" aria-hidden="true">3</span>
+      <section class="card" aria-labelledby="l3">
+        <div>
+          <h2 id="l3">The kernel says no and the clock runs out</h2>
+          <p class="where">rlimits and a seccomp filter, applied before the candidate is loaded (Linux)</p>
+          <ul>
+            <li>seccomp refuses <code>socket</code>, <code>connect</code>, <code>open</code>/<code>openat</code>, <code>execve</code>, <code>fork</code>/<code>clone</code> and <code>ptrace</code>: no network, no files, no new programs, even through a bug in an allowed library.</li>
+            <li>Limits: 256 MB of memory, 10 s of CPU, no core dumps, no file writes.</li>
+            <li>A 10 s wall-clock deadline per test and at most 100 queries.</li>
+          </ul>
+        </div>
+        <div class="tried">
+          <h3>Tried</h3>
+          <div class="attempt"><pre>while True:
+    pass</pre><p class="outcome">worker-timeout: exceeded its execution deadline</p></div>
+          <div class="attempt"><pre>return 'x' * (10 ** 10)</pre><p class="outcome">MemoryError</p></div>
+          <div class="attempt"><pre>for i in range(500):
+    db.execute('SELECT 1')</pre><p class="outcome">worker-limit: exceeded the 100-query limit</p></div>
+        </div>
+      </section>
+    </li>
+    <li class="layer">
+      <span class="marker" aria-hidden="true">4</span>
+      <section class="card" aria-labelledby="l4">
+        <div>
+          <h2 id="l4">Every query is parsed before PostgreSQL sees it</h2>
+          <p class="where">The query broker in the parent process, using PostgreSQL's own parser (pglast)</p>
+          <ul>
+            <li>One parameterized <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code> or <code>DELETE</code> per call. No DDL, no second statement.</li>
+            <li>Tables in the fixture schema only; no <code>SELECT INTO</code> or row locks.</li>
+            <li>An allowlist of 25 plain functions (<code>sum</code>, <code>round</code>, <code>date_trunc</code>…). <code>pg_sleep</code>, <code>pg_read_file</code> and <code>dblink</code> are not on it.</li>
+            <li>Each query runs in its own savepoint with a statement timeout tied to the remaining deadline, and returns at most 5,000 rows.</li>
+          </ul>
+        </div>
+        <div class="tried">
+          <h3>Tried</h3>
+          <div class="attempt"><pre>db.execute('DROP TABLE accounts')</pre><p class="outcome">Use one parameterized SELECT, INSERT, UPDATE or DELETE.</p></div>
+          <div class="attempt"><pre>db.execute('SELECT 1; DELETE FROM accounts')</pre><p class="outcome">Use one parameterized SELECT, INSERT, UPDATE or DELETE.</p></div>
+          <div class="attempt"><pre>db.execute('SELECT pg_sleep(60)')</pre><p class="outcome">Function pg_sleep is outside the data-access contract.</p></div>
+          <div class="attempt"><pre>db.execute('SELECT * FROM pg_catalog.pg_authid')</pre><p class="outcome">Queries can use tables in the fixture schema only.</p></div>
+        </div>
+      </section>
+    </li>
+    <li class="layer">
+      <span class="marker" aria-hidden="true">5</span>
+      <section class="card" aria-labelledby="l5">
+        <div>
+          <h2 id="l5">Each test gets a database nobody else uses</h2>
+          <p class="where">PostgreSQL 17 on an internal Docker network, data on tmpfs</p>
+          <ul>
+            <li>Every run creates its own login role with a random password and a template database.</li>
+            <li>Every test, for the SQL and the Python alike, runs on a new database cloned from that template, then dropped. One test cannot leak into the next.</li>
+            <li>Sessions start with statement, lock and idle timeouts and UTC time, so results do not depend on the host.</li>
+            <li>The PostgreSQL network has no route out, so even a malicious routine has nowhere to send data.</li>
+          </ul>
+        </div>
+        <div class="tried">
+          <h3>Observed</h3>
+          <p style="margin:0;color:#d7d7db">In every case on this page the table snapshots taken before and after were identical: nothing the candidate attempted reached the data.</p>
+        </div>
+      </section>
+    </li>
+  </ol>
+
+  <section class="limits" aria-labelledby="limits">
+    <h2 id="limits">What this does not cover</h2>
+    <ul>
+      <li>seccomp and the memory limit need Linux. Docker Compose provides Linux on any host; a native macOS run keeps the other barriers and the CPU limit but not these two.</li>
+      <li>The seccomp filter blocks a list of dangerous calls rather than allowing a minimal set.</li>
+      <li>The app container itself can reach the internet, because it calls Gemini. The worker cannot: it has no sockets.</li>
+      <li>Passing these barriers says the code is contained, not that it is correct. Correctness is what the parity tests are for.</li>
+    </ul>
+  </section>
+  <p class="note">Source: <code>src/procparity/worker.py</code>, <code>execution.py</code>, <code>database.py</code> and <code>docker-compose.yml</code>. The same content is in <code>docs/safety.md</code>.</p>
+</main>
+</body>
+</html>

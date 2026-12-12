@@ -7,7 +7,30 @@ ProcParity uses Gemini to record what a legacy stored procedure *actually does t
 > Built for the NTT DATA / Google Cloud challenge **"Verified AI Modernization of Legacy Code"**, focus direction **04: Stored-procedure refactoring**, combined with **03: Characterization test generation**.
 
 > [!NOTE]
-> **Project status: runnable prototype.** The browser workspace and evaluation runner work with eight authored PostgreSQL fixtures. Live Gemini mode uses the model configured in your environment. [Authored evaluation results](eval/results/summary.md) and [demo script](docs/demo-script.md).
+> **Project status: runnable prototype.** The browser workspace, CLI and evaluation runner work with thirteen authored PostgreSQL routines. Live Gemini mode uses the model configured in your environment. [Authored evaluation results](eval/results/summary.md) and [demo script](docs/demo-script.md).
+
+---
+
+## Quick start (60 seconds)
+
+You need Docker. No API key is required for the prepared demo.
+
+```bash
+git clone https://github.com/S-tevens/procparity && cd procparity
+docker compose up --build --wait          # PostgreSQL 17 + the app on port 8501
+```
+
+1. Open <http://localhost:8501> and click **Check every sample**. Thirteen routines run, each on fresh databases, and land on the board.
+2. Open **Half-cent fee**: a 5% fee on `0.10` is half a cent. PostgreSQL rounds it to `0.01`, the one-shot Python to `0.00`. The **Differences** step shows both values and the likely cause.
+3. In **Decision**, accept it and download the bundle: the Python as a ready module and a pytest file that replays every test.
+
+From a terminal or CI, the same checks fail the build on any difference:
+
+```bash
+docker compose exec app procparity check --all-samples --fail-on-diff --report /tmp/parity.html
+```
+
+For live translation with your own routines, add `GEMINI_MODEL` and `GEMINI_API_KEY` to `.env` (see [Configuration](#configuration)).
 
 ---
 
@@ -25,6 +48,7 @@ Run `python3 eval/smoke_demo.py` against the running stack to check the authored
 - [Why this exists](#why-this-exists)
 - [How it works](#how-it-works)
 - [What each check proves (and what it does not)](#what-each-check-proves-and-what-it-does-not)
+- [Quick start (60 seconds)](#quick-start-60-seconds)
 - [Architecture](#architecture)
 - [Where Gemini runs inside the product](#where-gemini-runs-inside-the-product)
 - [Technology](#technology)
@@ -118,38 +142,38 @@ This table is shown in the review UI too, so uncertainty is stated rather than h
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI["Workspace<br/>board · steps · decision"]
+    end
+    CLI["procparity check<br/>CLI / CI"]
+    subgraph App["App container (FastAPI)"]
+        API["API + run store<br/>SQLite"]
+        PIPE["Pipeline<br/>characterize · translate · repair"]
+        CMP["Comparator + explanations<br/>exact numeric, NULL, row order"]
+        EVD["Evidence<br/>coverage · mutation · export"]
+        BRK["Query broker<br/>pglast allowlist"]
+        WRK["Sandboxed worker<br/>AST allowlist · seccomp · rlimits"]
+    end
+    GEM["Gemini API<br/>3-key fallback"]
+    subgraph PG["PostgreSQL 17 (internal network)"]
+        TPL["Template DB per run"]
+        CASE["Fresh DB per test"]
+    end
+    UI --> API
+    CLI --> PIPE
+    API --> PIPE
+    PIPE -->|"prompts: summary, tests A/B,<br/>translation, repair, notes"| GEM
+    PIPE -->|"original routine"| CASE
+    PIPE --> WRK
+    WRK -->|"db.execute requests"| BRK
+    BRK -->|"one statement, savepoint"| CASE
+    TPL -. "CREATE DATABASE … TEMPLATE" .-> CASE
+    PIPE --> CMP --> EVD --> API
 ```
-            +---------------------------+
-            |        Web UI (review)    |
-            |  upload / diff / accept   |
-            +------------+--------------+
-                         |
-                  +------v------+
-                  |  API server |   (FastAPI)
-                  +------+------+
-                         |
-     +-------------------+--------------------+
-     |                   |                    |
-+----v-----+      +------v------+      +------v-------+
-| Gemini   |      | Test runner |      | Evidence &   |
-| service  |      | + comparator|      | scoring      |
-| (Vertex  |      |             |      | (coverage,   |
-|  or API) |      |             |      |  mutation)   |
-+----+-----+      +------+------+      +------+-------+
-     |                   |                    |
-     |            +------v------+             |
-     |            | Postgres    |<------------+
-     |            | (Docker),   |
-     |            | snapshot    |
-     |            | per run     |
-     |            +-------------+
-     |
-+----v--------------------+
-| Run log store (SQLite / |
-| JSON): every attempt,   |
-| token use, cost, result |
-+-------------------------+
-```
+
+Each test runs twice on identical, separate databases: once through the original PL/pgSQL routine and once through the Python candidate. The candidate never holds a connection; it asks the broker, which parses every query before PostgreSQL sees it. See [How we keep generated code safe](docs/safety.md) (also served at `/safety`).
 
 ### Components
 
@@ -233,7 +257,7 @@ The integration tests need PostgreSQL and the Linux sandbox, so run them inside 
 docker compose up --build --wait
 docker compose cp tests app:/tmp/procparity-tests
 docker compose exec -T app python -m venv --system-site-packages /tmp/test-env
-docker compose exec -T app /tmp/test-env/bin/pip install "pytest>=8,<10"
+docker compose exec -T app /tmp/test-env/bin/pip install "pytest>=8,<10" "httpx>=0.28,<1" "sqlalchemy>=2,<3"
 docker compose exec -T app /tmp/test-env/bin/python -m pytest -q /tmp/procparity-tests
 python eval/smoke_demo.py
 ```
@@ -249,9 +273,32 @@ make eval-live
 
 Each command runs the pipeline and baseline three times per sample and writes CSV metrics, JSONL run logs, structured failures and a Markdown summary under `eval/results/`. The live command requires Gemini configuration and writes to `eval/results/live/`. For native development use `python eval/run_eval.py --mode demo` or `--mode gemini`.
 
-### Replay a review export
+### Check from the command line or CI
 
-Unzip the downloaded bundle and run `python -m procparity.replay /path/to/bundle` with `DATABASE_URL` configured. The command re-executes the bundled original and Python candidate against the exported cases.
+```bash
+procparity check --sample half_cent_fee --fail-on-diff -v       # one bundled sample
+procparity check --all-samples --report parity.html --json parity.json
+procparity check routines/*.sql --schema schema.sql --seed seed.sql --mode gemini --fail-on-diff
+```
+
+Each routine gets its own fixture. `--report` writes a one-page dashboard for the whole batch, `-v` prints the likely cause of each difference, and the exit status is `1` when `--fail-on-diff` is set and any test differs, `2` when a run could not complete. Inside Docker, prefix commands with `docker compose exec app`. The browser offers the same batch as **Check every sample**, and `/api/batches/report` serves the dashboard.
+
+### Use an accepted migration
+
+An accepted run downloads as a zip containing:
+
+| File | Purpose |
+|---|---|
+| `<routine>_migrated.py` | The accepted Python with a psycopg 3 adapter. Call `<routine>(conn, *args)`; it runs atomically, so a raised SQLSTATE rolls back its writes as the routine did |
+| `<routine>_sqlalchemy.py` | The same verified logic on a SQLAlchemy 2 `Connection` |
+| `test_<routine>_parity.py` + `cases.json` | pytest replay of every recorded comparison against any disposable PostgreSQL, for each installed target |
+| `evidence.md` / `.pdf`, `release.json` | The evidence report, approval and SHA-256 of every file |
+
+```bash
+PROCPARITY_TEST_DATABASE_URL=postgresql://user:pass@localhost/scratch pytest test_half_cent_fee_parity.py
+```
+
+To re-run the original routine and the candidate side by side in ProcParity's own sandbox instead, use `python -m procparity.replay /path/to/unzipped-bundle`.
 
 ---
 
@@ -287,6 +334,24 @@ The procedure set is graded so results show both the happy path and the honest l
 | Hard | 2–3 | NULL-sensitive conditions, multi-table writes, exception handling, dynamic SQL | Show honest limits and manual fixes |
 
 At least one procedure contains a deliberately subtle behaviour, such as `ROUND` on half-way numeric values or integer division, to demonstrate verification catching a plausible but wrong translation.
+
+| Routine | Tier | The trap a plausible translation falls into |
+|---|---|---|
+| `half_cent_fee` | Easy | Python's half-to-even rounding against PostgreSQL's half-away-from-zero |
+| `account_balance` | Easy | A zero balance versus a missing account |
+| `split_units` | Easy | Integer division truncating toward zero for negatives |
+| `monthly_payments` | Medium | Calendar month bounds including 29 February |
+| `payment_bands` | Medium | `>=` versus `>` at a threshold, ordered rows |
+| `eligible_accounts` | Medium | Three-valued logic: NULL discounts drop out of `WHERE` |
+| `average_discount` | Medium | `avg()` skips NULLs; counting them as zero changes the answer |
+| `days_overdue` | Medium | `+ interval '1 month'` clamps 31 January to 29 February; 30 days is not a month |
+| `top_payments` | Medium | `ORDER BY` ties under `LIMIT` need the same tie-break |
+| `post_payment` | Hard | A procedure that writes two tables; the audit row is easy to drop |
+| `audit_count` | Hard | Dynamic SQL replaced by a validated, parameterized filter |
+| `apply_interest` | Hard | A cursor loop crediting interest, with half-cent ties on every row |
+| `transfer_funds` | Hard | An exception after the debit must roll the whole transfer back |
+
+Besides the authored and model-written inputs, every routine gets **generated boundary inputs** derived from its parameter types alone: NULL, zero, signs, half-cent ties, type limits, empty strings and leap days. They are added to the kept-back set, so it is never empty and no model chose them.
 
 **Sources and licences.** Samples come from public sources with permissive licences, or are written for this prototype. Each sample's origin and licence is listed in `LICENSES.md`. Authored samples are labelled as such and are never presented as real client code. All data is public or synthetic.
 
@@ -377,7 +442,7 @@ For each procedure the review screen shows:
 |---|---|
 | Credentials | API key via environment variable or secret manager. Never in the repo, logs or UI. `.env.example` provided |
 | Provenance | Every output shows its origin (original, Gemini-generated, human-edited), model name and prompt version |
-| Sandboxing | Generated Python runs in a restricted subprocess with a timeout and no network. SQL runs only against the throwaway database |
+| Sandboxing | Five barriers: AST allowlist, an isolated worker with empty builtins, seccomp and rlimits, a parsing query broker, and a fresh database per test. Details and recorded attempts in [docs/safety.md](docs/safety.md) |
 | Invalid input | Malformed SQL, unsupported dialect, missing schema or empty procedure produce a clear message without calling the model |
 | API failures | Timeouts, rate limits, malformed JSON and safety blocks get bounded retries with backoff, then fail visibly with the reason. Each retry is logged |
 | Uncertainty | Unverified status is shown explicitly. "Suggested by Gemini" is kept distinct from "passed executable checks" |
@@ -391,8 +456,8 @@ For each procedure the review screen shows:
 procparity/
   docker-compose.yml
   Dockerfile
-  samples/                # eight authored routines, schema and seed
-  src/procparity/          # model, runner, evidence, API and browser workspace
+  samples/                # thirteen authored routines, schema and seed
+  src/procparity/          # model, runner, evidence, CLI, API and browser workspace
   eval/run_eval.py         # baseline and pipeline evaluation
   eval/results/           # measured PostgreSQL demo results
   tests/                  # comparator, review and provider-contract checks

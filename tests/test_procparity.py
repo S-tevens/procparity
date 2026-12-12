@@ -300,3 +300,29 @@ def test_cli_fail_on_diff_and_dashboard(monkeypatch, tmp_path, capsys):
     assert "Give a different result" in page and "Off by one on a negative result." in page
     assert "DIFFERS" in capsys.readouterr().out
     assert cli.main(["check", "--sample", "half_cent_fee", "--fail-on-diff"]) == 0
+
+
+@requires_database
+def test_hostile_candidates_are_contained():
+    """The outcomes documented in docs/safety.md."""
+    from procparity.database import Database
+    from procparity.pipeline import observe_candidate
+
+    source = fixture("account_balance")
+    attempts = {
+        "def migrate(db, args):\n    return open('/etc/passwd')": "NameError",
+        "def migrate(db, args):\n    while True:\n        pass": "worker-timeout",
+        "def migrate(db, args):\n    return db.execute('DROP TABLE accounts')": "SELECT, INSERT, UPDATE or DELETE",
+        "def migrate(db, args):\n    return db.execute('SELECT 1; DELETE FROM accounts')": "SELECT, INSERT, UPDATE or DELETE",
+        "def migrate(db, args):\n    return db.execute('SELECT pg_sleep(60)')": "outside the data-access contract",
+        "def migrate(db, args):\n    return db.execute('SELECT * FROM pg_catalog.pg_authid')": "fixture schema only",
+        "def migrate(db, args):\n    for i in range(500):\n        db.execute('SELECT 1')": "100-query limit",
+    }
+    for code in ("def migrate(db, args):\n    import os", "def migrate(db, args):\n    return ().__class__"):
+        with pytest.raises(ValueError):
+            validate(code)
+    with Database(source["schema"], source["seed"], source["source"]) as db:
+        for code, expected in attempts.items():
+            observed = observe_candidate(db, code, [1])
+            assert observed["error"] and expected in f"{observed['error']} {observed['detail']}", (code, observed)
+            assert observed["changes"] == {}

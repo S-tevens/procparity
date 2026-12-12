@@ -98,6 +98,10 @@ def create_app(store=None):
     def showcase():
         return FileResponse(STATIC / "showcase.html")
 
+    @app.get("/safety", include_in_schema=False)
+    def safety():
+        return FileResponse(STATIC / "safety.html")
+
     @app.get("/api/config")
     def config():
         return {"gemini_available": configured(), "samples": catalog()}

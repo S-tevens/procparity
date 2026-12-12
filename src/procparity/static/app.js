@@ -36,6 +36,7 @@ const ICONS = {
   arrowIn: "M4 12h12M11 7l5 5-5 5M20 5v14",
   copy: "M9 9h10v10H9zM5 15V5h10",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  shield: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
   bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
 };
 function icon(name) {
