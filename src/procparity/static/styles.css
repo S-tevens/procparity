@@ -548,6 +548,15 @@ pre.json { font: 12px/1.6 var(--mono); background: var(--shell); border: 1px sol
 .toast strong { display: block; font-weight: 600; }
 .toast p { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .toast .toast-actions { display: flex; gap: 6px; align-items: center; }
+.toast .where { color: var(--text); margin-top: 6px; }
+.toast .where span { color: var(--muted); }
+.toast .where b { font-weight: 600; }
+.toast .button.small { margin-top: 10px; }
+.edit-meta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+@media (max-width: 680px) { .edit-meta { grid-template-columns: 1fr; } }
+.needs { outline: 2px solid var(--differ); outline-offset: 2px; animation: needs 1.2s ease-out 1; }
+@keyframes needs { 0% { box-shadow: 0 0 0 6px var(--differ-bg); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .needs { animation: none; } }
 .round { width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--blue); color: #fff; }
 .round:hover { background: var(--blue-2); }
 .round.quiet { background: var(--raised); color: var(--muted); }

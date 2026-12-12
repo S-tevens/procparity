@@ -309,28 +309,48 @@ function whoWrote(origin) {
 
 /* ---------- notifications ---------- */
 
-function notify({ kind = "info", title, text, actionLabel, action, sticky = false }) {
+function notify({ kind = "info", title, text, where, actionLabel, action, sticky = false }) {
   const glyphs = { same: "check", differ: "close", wait: "alert", info: "sparkle" };
   const toast = el("div", undefined, `toast ${kind}`);
   toast.setAttribute("role", kind === "differ" ? "alert" : "status");
   const close = () => toast.remove();
   const actions = el("div", undefined, "toast-actions");
-  if (action) {
-    const go = button("", () => { close(); action(); }, "round", "check");
-    go.setAttribute("aria-label", actionLabel || "Open");
-    go.title = actionLabel || "Open";
-    actions.append(go);
-  }
+  const go = action ? button(actionLabel || "Open", () => { close(); action(); }, "button small") : null;
   const dismiss = button("", close, "round quiet", "close");
   dismiss.setAttribute("aria-label", "Dismiss notification");
   dismiss.title = "Dismiss";
   actions.append(dismiss);
-  append(toast, append(el("span", undefined, "glyph"), icon(glyphs[kind] || "sparkle")),
-    append(el("div"), el("strong", title), text ? el("p", text) : null), actions);
+  const body = append(el("div"), el("strong", title), text ? el("p", text) : null);
+  if (where) body.append(append(el("p", undefined, "where"), el("span", "Fix it in: "), el("b", where)));
+  if (go) body.append(go);
+  append(toast, append(el("span", undefined, "glyph"), icon(glyphs[kind] || "sparkle")), body, actions);
   $("toasts").append(toast);
   while ($("toasts").children.length > 3) $("toasts").firstElementChild.remove();
   if (!sticky) setTimeout(close, 7000);
 }
+
+/** Bring a control into view, open any folded section around it, focus it and mark it until it changes. */
+function focusField(field) {
+  for (let node = field.closest("details"); node; node = node.parentElement?.closest("details")) node.open = true;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  field.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  field.focus({ preventScroll: true });
+  field.classList.add("needs");
+  const clear = () => field.classList.remove("needs");
+  field.addEventListener("input", clear, { once: true });
+  field.addEventListener("change", clear, { once: true });
+}
+
+/** An error that says what went wrong, where to fix it, and a button that goes there. */
+function fixIt({ title, text, field, where, actionLabel = "Take me there", action }) {
+  setNotice();
+  notify({ kind: "differ", title, text, where, sticky: true,
+    ...(field || action ? { actionLabel, action: action || (() => focusField(field)) } : {}) });
+}
+
+const REVIEWER_KEY = "procparity.reviewer";
+const rememberedName = () => { try { return localStorage.getItem(REVIEWER_KEY) || ""; } catch { return ""; } };
+const rememberName = (name) => { try { if (name.trim()) localStorage.setItem(REVIEWER_KEY, name.trim()); } catch { /* private mode */ } };
 
 /* ---------- verdict logic (one place, used everywhere) ---------- */
 
@@ -1111,6 +1131,11 @@ function decisionView(result, s) {
 
   const reviewer = el("input"); reviewer.maxLength = 120; reviewer.id = "reviewer"; reviewer.autocomplete = "name";
   const note = el("textarea"); note.rows = 2; note.maxLength = 1000; note.id = "decision-note";
+  const editorName = el("input"); editorName.maxLength = 120; editorName.id = "editor-name"; editorName.autocomplete = "name";
+  editorName.value = rememberedName();
+  const editNote = el("input"); editNote.maxLength = 1000; editNote.id = "edit-note";
+  const noteRequired = result.mode === "gemini";
+  const owner = result.fixture?.release?.owner;
   const editor = el("textarea"); editor.rows = 16; editor.spellcheck = false; editor.value = result.candidate.code; editor.id = "editor";
 
   const gate = el("ul", undefined, "gate");
@@ -1122,12 +1147,26 @@ function decisionView(result, s) {
     [s.unseen.length > 0, s.unseen.length ? `${plural(s.unseen.length, "test")} kept back until the end also ran` : "No tests were kept back until the end"],
     [checks.every((item) => item.checked), required.length ? `${plural(required.length, "warning")} below ${checks.every((item) => item.checked) ? "acknowledged" : "must be acknowledged"}` : "No warnings need acknowledging"],
     [reviewer.value.trim().length > 0, reviewer.value.trim() ? "Reviewer named" : "Enter your name as the reviewer"],
+    ...(noteRequired ? [[note.value.trim().length > 0, note.value.trim() ? "Decision note written" : "Write a decision note for the change ticket"]] : []),
   ];
-  const send = (action) => sendReview({
-    action, revision: result.revision, note: note.value, actor: reviewer.value,
-    acknowledgments: checks.filter((item) => item.checked).map((item) => item.value),
-    ...(action === "edit" ? { code: editor.value } : {}),
-  });
+  const editing = (action) => action === "edit";
+  const fields = (action) => editing(action)
+    ? { name: editorName, nameWhere: "Decision › Edit the Python › Your name", note: editNote, noteWhere: "Decision › Edit the Python › What you changed" }
+    : { name: reviewer, nameWhere: "Decision › Your name", note, noteWhere: "Decision › Note",
+        flags: checks.find((item) => !item.checked) || checks[0], flagsWhere: "Decision › Warnings" };
+  const send = (action) => {
+    const target = fields(action);
+    if (editing(action) && !editorName.value.trim()) {
+      fixIt({ title: "Add your name to save the edit", text: "Every edit is recorded with who made it.", field: editorName, where: target.nameWhere });
+      return;
+    }
+    rememberName(target.name.value);
+    sendReview({
+      action, revision: result.revision, note: editing(action) ? editNote.value : note.value, actor: target.name.value,
+      acknowledgments: checks.filter((item) => item.checked).map((item) => item.value),
+      ...(editing(action) ? { code: editor.value } : {}),
+    }, { ...target, owner });
+  };
   const accept = button("Accept this Python", () => send("accept"), "button primary", "check");
   const reject = button("Reject", () => send("reject"), "button reject");
   const update = () => {
@@ -1137,10 +1176,11 @@ function decisionView(result, s) {
     blockerHead.replaceChildren(el("span", open ? `${plural(open, "blocker")} to act on before accepting` : "Nothing blocks accepting"),
       el("span", open ? "Blocks accept" : "Ready to accept", `pill ${open ? "differ" : "same"}`));
     accept.disabled = !list.every(([ok]) => ok);
-    reject.disabled = !reviewer.value.trim();
+    reject.disabled = !reviewer.value.trim() || (noteRequired && !note.value.trim());
   };
   for (const input of checks) input.addEventListener("change", update);
   reviewer.addEventListener("input", update);
+  note.addEventListener("input", update);
   update();
 
   const decide = panel("Decision");
@@ -1161,13 +1201,17 @@ function decisionView(result, s) {
     if (result.review_notes_error) decide.append(spaced(el("p", result.review_notes_error, "hint")));
     decide.append(append(el("div", undefined, "decision-form"),
       append(el("label", undefined, "field"), "Your name", reviewer),
-      append(el("label", undefined, "field"), append(el("span"), "Note ", el("span", "(optional, saved with the decision)", "hint")), note),
+      append(el("label", undefined, "field"), append(el("span"), "Note ", el("span", noteRequired ? "(required for Gemini runs, saved on the change ticket)" : "(optional, saved with the decision)", "hint")), note),
       append(el("div", undefined, "actions"), accept, reject)));
   }
 
   const edit = panel("Edit the Python",
     el("p", "Change the Python and every test runs again on fresh databases. The edit is saved as a new revision.", "hint"),
     spaced(disclosure("Open the editor", append(el("label", undefined, "field"), "Python", editor),
+      spaced(append(el("div", undefined, "edit-meta"),
+        append(el("label", undefined, "field"), append(el("span"), "Your name ", el("span", "(recorded as the editor)", "hint")), editorName),
+        append(el("label", undefined, "field"), append(el("span"), "What you changed ", el("span", "(optional)", "hint")), editNote)), 12),
+      spaced(el("p", owner ? `After the rerun, someone other than you and the owner (${owner}) reviews the new revision.` : "After the rerun, someone other than you reviews the new revision.", "hint"), 8),
       spaced(append(el("div", undefined, "actions"), button("Save and rerun all tests", () => send("edit"), "button primary")), 10)), 10));
 
   const historyPanel = panel("Decision history", result.review.length
@@ -1179,7 +1223,20 @@ function decisionView(result, s) {
 
 const views = { code: codeView, tests: testsView, differences: differencesView, attempts: attemptsView, decision: decisionView };
 
-async function sendReview(payload) {
+/** Match a review error from the server to the control that fixes it. */
+function reviewFix(message, target, action) {
+  const verb = action === "edit" ? "save the edit" : `record the ${action === "accept" ? "acceptance" : "rejection"}`;
+  if (/enter your name/i.test(message)) return { title: `Add your name to ${verb}`, text: "Every review action is recorded with who took it.", field: target.name, where: target.nameWhere };
+  if (/cannot review their own/i.test(message)) return { title: "Ask a different reviewer", text: `The owner${target.owner ? ` (${target.owner})` : ""} and whoever edited this revision cannot accept or reject it. Enter another reviewer's name.`, field: target.name, where: target.nameWhere };
+  if (/decision note/i.test(message)) return { title: "Write a decision note", text: "Gemini runs record why on the change ticket.", field: target.note, where: target.noteWhere };
+  if (/acknowledge/i.test(message) && target.flags) return { title: "Tick the warnings first", text: "Each required warning needs a tick to show you read it.", field: target.flags, where: target.flagsWhere };
+  if (/passing results on both sets/i.test(message)) return { title: "Some tests still differ", text: "Only a revision that matches on every test can be accepted. Fix the Python or reject it.", where: "Differences", actionLabel: "Open Differences", action: () => go("differences") };
+  if (/candidate changed|reload the run/i.test(message)) return { title: "This run changed while you were reviewing", text: "Reload it to review the latest revision.", where: "Decision", actionLabel: "Reload the run", action: () => selectRun(record.id, "decision") };
+  if (/wait for the current operation/i.test(message)) return { title: "The tests are still rerunning", text: "Try again when the results are in; a notification appears then." };
+  return { title: `Could not ${verb}`, text: message };
+}
+
+async function sendReview(payload, target = {}) {
   if (busy) return;
   const id = record.id;
   const token = version;
@@ -1199,7 +1256,7 @@ async function sendReview(payload) {
       refreshList().catch(() => {});
     }
   } catch (error) {
-    if (token === version) { setNotice(error.message); notify({ kind: "differ", title: "Could not save the decision", text: error.message, sticky: true }); }
+    if (token === version) fixIt(reviewFix(error.message, target, payload.action));
   } finally {
     busy = false;
   }
@@ -1300,6 +1357,21 @@ for (const target of ["source", "schema", "seed"]) {
   });
 }
 
+/** Match a setup error to the field that fixes it. */
+function setupFix(message) {
+  const at = (id, where) => ({ field: $(id), where: `New check › ${where}` });
+  const rules = [
+    [/test inputs|valid JSON/i, () => at("inputs", "3 Optional details › Add your own test inputs")],
+    [/owner and change ticket/i, () => at($("owner").value.trim() ? "change-ticket" : "owner", "3 Optional details › Migration owner and Change ticket")],
+    [/require Gemini mode|Gemini configuration/i, () => at("mode-gemini", "2 Who writes the Python?")],
+    [/schema may define/i, () => at("schema", "1 Routine to migrate › Upload my own › Tables")],
+    [/seed sql/i, () => at("seed", "1 Routine to migrate › Upload my own › Starting data")],
+    [/CREATE FUNCTION|PL\/pgSQL|routine identifier|SQL routine/i, () => at("source", "1 Routine to migrate › Upload my own › Routine")],
+  ];
+  const match = rules.find(([pattern]) => pattern.test(message));
+  return { title: "Could not start the check", text: message, ...(match ? match[1]() : {}) };
+}
+
 $("create").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
@@ -1313,6 +1385,11 @@ $("create").addEventListener("submit", async (event) => {
     }
     if (sourceMode === "sample") payload.sample_id = document.querySelector('input[name="sample"]:checked')?.value;
     else Object.assign(payload, { title: $("title").value, source: $("source").value, schema_sql: $("schema").value, seed: $("seed").value, ordered: $("ordered").checked });
+    if (payload.mode === "gemini" && (!payload.owner.trim() || !payload.change_ticket.trim())) {
+      fixIt({ title: "Add the migration owner and change ticket", text: "Gemini runs are recorded against a change ticket.",
+        field: payload.owner.trim() ? $("change-ticket") : $("owner"), where: "New check › 3 Optional details › Migration owner and Change ticket" });
+      return;
+    }
     const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload) });
     lastState.set(created.id, created.state);
     notify({ kind: "info", title: `Started: ${created.title}`, text: payload.mode === "gemini" ? "Gemini is writing the Python. This takes about a minute." : "Running both versions. This takes a few seconds." });
@@ -1320,7 +1397,7 @@ $("create").addEventListener("submit", async (event) => {
     await selectRun(created.id);
     $("main").focus();
   } catch (error) {
-    setNotice(error.message);
+    fixIt(setupFix(error.message));
   } finally {
     busy = false; modeHelp();
   }
