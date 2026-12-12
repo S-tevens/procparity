@@ -262,6 +262,8 @@ docker compose exec -T app /tmp/test-env/bin/python -m pytest -q /tmp/procparity
 python eval/smoke_demo.py
 ```
 
+`eval/ui_smoke.py` drives the workspace in Chromium with Playwright: it starts a sample, opens every review step, accepts, downloads the bundle, and fails on any console error. CI runs it after the API smoke test and a `procparity check --all-samples --fail-on-diff` gate.
+
 In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first so container paths such as `/tmp/...` are not rewritten.
 
 ### Run the evaluation
