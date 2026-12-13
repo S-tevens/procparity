@@ -9,7 +9,9 @@ COPY src ./src
 RUN pip install --no-cache-dir -e .
 COPY samples ./samples
 COPY eval ./eval
-RUN useradd --system --create-home procparity && mkdir -p /app/var && chown procparity /app/var
-USER procparity
+COPY docker/start.sh /usr/local/bin/procparity-start
+RUN chmod 755 /usr/local/bin/procparity-start \
+    && useradd --system --create-home procparity && mkdir -p /app/var && chown procparity /app/var
 EXPOSE 8501
-CMD ["uvicorn", "procparity.api:app", "--host", "0.0.0.0", "--port", "8501"]
+# Starts as root only to take ownership of a mounted volume, then drops to the procparity user.
+CMD ["procparity-start"]

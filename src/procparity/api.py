@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from . import access
 from .contracts import TestInput
-from .database import FixtureError, validate_sources
+from .database import FixtureError, lock_shared_databases, validate_sources
 from .execution import validate
 from .export import bundle, export_ready
 from .models import ModelFailure, configured
@@ -84,6 +84,8 @@ def create_app(store=None):
     @asynccontextmanager
     async def lifespan(app):
         store.initialize()
+        locked = lock_shared_databases()
+        logger.info("Closed shared databases to run roles: %s", ", ".join(locked) or "none (no admin access)")
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="procparity") as executor:
             app.state.executor = executor
             yield

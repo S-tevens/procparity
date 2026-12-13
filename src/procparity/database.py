@@ -103,6 +103,24 @@ def static_risks(source):
     ]
 
 
+def lock_shared_databases(dsn=DATABASE_URL):
+    """Stop per-run roles connecting to the server's own databases.
+
+    docker/init.sql does this for the bundled container. A hosted PostgreSQL (Railway) cannot run
+    that script, so the app repeats it at startup. It is idempotent and best effort.
+    """
+    try:
+        with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as admin:
+            names = [row[0] for row in admin.execute(
+                "SELECT datname FROM pg_database WHERE datname = current_database() OR datname IN ('postgres', 'template1')"
+            )]
+            for name in names:
+                admin.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
+        return names
+    except psycopg.Error:
+        return []
+
+
 class Database:
     def __init__(self, schema, seed, source, ordered=False, dsn=DATABASE_URL):
         self.name = validate_sources(schema, seed, source)
