@@ -326,3 +326,34 @@ def test_hostile_candidates_are_contained():
             observed = observe_candidate(db, code, [1])
             assert observed["error"] and expected in f"{observed['error']} {observed['detail']}", (code, observed)
             assert observed["changes"] == {}
+
+
+def test_gemini_mode_password_gate(monkeypatch, tmp_path):
+    import procparity.api as api_module
+    from procparity import access
+
+    monkeypatch.setattr(api_module, "configured", lambda: True)
+    monkeypatch.delenv("GEMINI_MODE_PASSWORD", raising=False)
+    assert access.Gate().check("", "anyone") is None  # open when no password is set (local use)
+
+    monkeypatch.setenv("GEMINI_MODE_PASSWORD", "correct horse")
+    body = {"mode": "gemini", "sample_id": "half_cent_fee"}  # no owner, so a passing gate stops at 422
+    with TestClient(create_app(Store(tmp_path / "runs.sqlite"))) as client:
+        assert client.get("/api/config").json()["gemini_password"] is True
+        missing = client.post("/api/runs", json=body)
+        assert missing.status_code == 401 and "Enter the Gemini password" in missing.json()["detail"]
+        wrong = client.post("/api/runs", json=body, headers={access.HEADER: "nope"})
+        assert wrong.status_code == 401 and "wrong" in wrong.json()["detail"]
+        ok = client.post("/api/runs", json=body, headers={access.HEADER: "correct horse"})
+        assert ok.status_code == 422 and "owner" in ok.json()["detail"]
+        batch = client.post("/api/batches", json={"mode": "gemini"}, headers={access.HEADER: "nope"})
+        assert batch.status_code == 401
+        assert client.post("/api/runs", json={"sample_id": "half_cent_fee", "mode": "demo"}).status_code == 202
+
+        guesser = {"X-Forwarded-For": "203.0.113.9"}
+        for _ in range(access.MAX_FAILURES):
+            client.post("/api/runs", json=body, headers={**guesser, access.HEADER: "guess"})
+        locked = client.post("/api/runs", json=body, headers={**guesser, access.HEADER: "correct horse"})
+        assert locked.status_code == 429
+        other = client.post("/api/runs", json=body, headers={"X-Forwarded-For": "198.51.100.4", access.HEADER: "correct horse"})
+        assert other.status_code == 422

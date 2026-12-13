@@ -1279,8 +1279,15 @@ function setSource(next) {
   modeHelp();
 }
 
+const PASSWORD_KEY = "procparity.gemini-password";
+function geminiPassword() { return $("gemini-password").value; }
+function geminiHeaders(payloadMode) {
+  return payloadMode === "gemini" && config?.gemini_password ? { "X-Gemini-Password": geminiPassword() } : {};
+}
+
 function modeHelp() {
   if (!config) return;
+  $("gemini-password-field").hidden = !(config.gemini_password && config.gemini_available && mode() === "gemini");
   $("mode-gemini").disabled = !config.gemini_available;
   if (!config.gemini_available) {
     $("gemini-note").textContent = "Not available: the server has no Gemini key. Add GEMINI_API_KEY and GEMINI_MODEL to .env and restart.";
@@ -1364,6 +1371,7 @@ function setupFix(message) {
     [/test inputs|valid JSON/i, () => at("inputs", "3 Optional details › Add your own test inputs")],
     [/owner and change ticket/i, () => at($("owner").value.trim() ? "change-ticket" : "owner", "3 Optional details › Migration owner and Change ticket")],
     [/require Gemini mode|Gemini configuration/i, () => at("mode-gemini", "2 Who writes the Python?")],
+    [/Gemini password/i, () => at("gemini-password", "2 Who writes the Python? › Gemini password")],
     [/schema may define/i, () => at("schema", "1 Routine to migrate › Upload my own › Tables")],
     [/seed sql/i, () => at("seed", "1 Routine to migrate › Upload my own › Starting data")],
     [/CREATE FUNCTION|PL\/pgSQL|routine identifier|SQL routine/i, () => at("source", "1 Routine to migrate › Upload my own › Routine")],
@@ -1385,12 +1393,18 @@ $("create").addEventListener("submit", async (event) => {
     }
     if (sourceMode === "sample") payload.sample_id = document.querySelector('input[name="sample"]:checked')?.value;
     else Object.assign(payload, { title: $("title").value, source: $("source").value, schema_sql: $("schema").value, seed: $("seed").value, ordered: $("ordered").checked });
+    if (payload.mode === "gemini" && config.gemini_password && !geminiPassword()) {
+      fixIt({ title: "Enter the Gemini password", text: "Gemini mode on this server is protected so nobody else can spend its quota.",
+        field: $("gemini-password"), where: "New check › 2 Who writes the Python? › Gemini password" });
+      return;
+    }
     if (payload.mode === "gemini" && (!payload.owner.trim() || !payload.change_ticket.trim())) {
       fixIt({ title: "Add the migration owner and change ticket", text: "Gemini runs are recorded against a change ticket.",
         field: payload.owner.trim() ? $("change-ticket") : $("owner"), where: "New check › 3 Optional details › Migration owner and Change ticket" });
       return;
     }
-    const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload) });
+    const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload), headers: geminiHeaders(payload.mode) });
+    if (payload.mode === "gemini" && config.gemini_password) { try { sessionStorage.setItem(PASSWORD_KEY, geminiPassword()); } catch { /* private mode */ } }
     lastState.set(created.id, created.state);
     notify({ kind: "info", title: `Started: ${created.title}`, text: payload.mode === "gemini" ? "Gemini is writing the Python. This takes about a minute." : "Running both versions. This takes a few seconds." });
     busy = false;
@@ -1419,6 +1433,7 @@ async function initialize() {
     }
     $("sample-grid").append(append(el("div", undefined, "tier"), el("h3", tiers[tier] || tier), grid));
   }
+  try { $("gemini-password").value = sessionStorage.getItem(PASSWORD_KEY) || ""; } catch { /* private mode */ }
   modeHelp();
   const params = new URLSearchParams(location.search);
   const run = params.get("run");

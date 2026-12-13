@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
+from . import access
 from .contracts import TestInput
 from .database import FixtureError, validate_sources
 from .execution import validate
@@ -88,6 +89,13 @@ def create_app(store=None):
             yield
 
     app = FastAPI(title="ProcParity", version="0.1.0", lifespan=lifespan)
+    gate = access.Gate()
+
+    def allow_gemini(request):
+        try:
+            gate.check(request.headers.get(access.HEADER, ""), access.client_id(request))
+        except access.Denied as exc:
+            raise HTTPException(exc.status, str(exc)) from None
     app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 
     @app.middleware("http")
@@ -112,7 +120,7 @@ def create_app(store=None):
 
     @app.get("/api/config")
     def config():
-        return {"gemini_available": configured(), "samples": catalog()}
+        return {"gemini_available": configured(), "gemini_password": access.required(), "samples": catalog()}
 
     @app.get("/api/samples/{sample_id}")
     def sample(sample_id: str):
@@ -129,6 +137,8 @@ def create_app(store=None):
     def start(payload: CreateRun, request: Request):
         if payload.mode == "gemini" and not configured():
             raise HTTPException(409, "Gemini configuration is required to run this mode.")
+        if payload.mode == "gemini":
+            allow_gemini(request)
         if payload.sample_id:
             try:
                 selected = fixture(payload.sample_id)
@@ -161,6 +171,8 @@ def create_app(store=None):
         unknown = [key for key in ids if key not in {item["id"] for item in catalog()}]
         if unknown:
             raise HTTPException(404, f"Unknown sample: {unknown[0]}")
+        if payload.mode == "gemini":
+            allow_gemini(request)
         return [start(CreateRun(mode=payload.mode, sample_id=key, mutations=payload.mutations,
                                 owner=payload.owner, change_ticket=payload.change_ticket), request)
                 for key in dict.fromkeys(ids)]
