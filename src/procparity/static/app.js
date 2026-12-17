@@ -1620,7 +1620,9 @@ function actorFor(origin = "") {
 
 function comment(actor, when, ...body) {
   const avatar = el("span", undefined, `avatar ${actor.avatar}`);
-  if (actor.avatar === "checker") { const logo = el("img", undefined, "brand-logo"); logo.src = "/assets/logo.png"; logo.alt = ""; avatar.append(logo); }
+  if (actor.avatar === "checker") {
+    for (const theme of ["dark", "light"]) { const logo = el("img", undefined, `brand-logo logo-for-${theme}`); logo.src = `/assets/logo-${theme}.png`; logo.alt = ""; avatar.append(logo); }
+  }
   else avatar.append(icon(actor.glyph));
   return append(el("li"), avatar,
     append(el("article", undefined, "comment"),
