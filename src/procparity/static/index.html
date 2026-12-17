@@ -7,6 +7,9 @@
   <title>ProcParity: check a SQL-to-Python migration</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script>try{var t=localStorage.getItem("procparity.theme");if(!t)t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" type="module"></script>
@@ -16,21 +19,23 @@
   <div class="window">
     <nav class="rail" aria-label="Main">
       <a href="/" class="brand" aria-label="ProcParity home">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+        <img class="brand-logo" src="/assets/logo.png" alt="" width="48" height="23">
         <span class="brand-name">ProcParity</span>
       </a>
       <button id="overview-nav" class="nav-item" type="button" data-icon="list">All runs <span id="run-count" class="badge"></span></button>
       <button id="migration-nav" class="nav-item" type="button" data-icon="plus">New check</button>
+      <button id="insights-nav" class="nav-item" type="button" data-icon="chart">Insights</button>
       <a class="nav-item" href="/showcase" data-icon="play">Stage demo</a>
       <a class="nav-item" href="/safety" data-icon="shield">Code safety</a>
       <a class="nav-item" href="/docs" target="_blank" rel="noopener" data-icon="book">API docs</a>
       <div class="rail-foot">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false"></button>
         <div class="engine" id="engine"><span class="dot"></span><span><strong>Checking Gemini…</strong><small>Model connection</small></span></div>
       </div>
     </nav>
 
     <aside class="context" aria-label="Your runs">
-      <div class="context-head"><h2>Your runs</h2><button id="new" class="icon-button" type="button" aria-label="New check" title="New check" data-icon="plus"></button></div>
+      <div class="context-head" id="context-head" title="Drag to the left or right edge to move this panel"><h2><span class="grip" aria-hidden="true"></span>Your runs</h2><div class="context-tools"><button id="dock-runs" class="icon-button dock-button" type="button" aria-label="Move Your runs to the right side"></button><button id="new" class="icon-button" type="button" aria-label="New check" title="New check" data-icon="plus"></button></div></div>
       <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by name" aria-keyshortcuts="/"><kbd class="search-key" title="Press / to search">/</kbd></label>
       <div id="run-filter" class="run-filter" role="group" aria-label="Show runs by status"></div>
       <nav id="runs" aria-label="Runs"></nav>
@@ -112,6 +117,7 @@
         </form>
       </section>
 
+      <section id="insights" hidden aria-labelledby="insights-title"></section>
       <section id="run-view" hidden aria-live="polite"></section>
     </main>
   </div>

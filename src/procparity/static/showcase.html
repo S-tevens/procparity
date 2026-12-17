@@ -7,7 +7,10 @@
 <title>ProcParity: stage demo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<script>try{var t=localStorage.getItem("procparity.theme");if(!t)t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/assets/styles.css">
 <link rel="stylesheet" href="/assets/showcase.css">
 <script type="module" src="/assets/showcase.js"></script>
@@ -16,7 +19,7 @@
 <div class="window">
   <nav class="rail" aria-label="Main">
     <a href="/" class="brand" aria-label="ProcParity home">
-      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+      <img class="brand-logo" src="/assets/logo.png" alt="" width="48" height="23">
       <span class="brand-name">ProcParity</span>
     </a>
     <a class="nav-item" href="/">Open the workspace</a>

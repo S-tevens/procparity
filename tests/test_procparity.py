@@ -106,6 +106,12 @@ def test_review_edit_evidence_and_exports(tmp_path):
         assert client.get(f"{base}/export").status_code == 409
         assert client.post(f"{base}/review", json=accepted).status_code == 409
         assert client.post(f"{base}/review", json={"action": "reject", "revision": 2}).status_code == 200
+        summary = client.get("/api/insights").json()
+        row = next(item for item in summary["runs"] if item["id"] == run)
+        assert row["status"] == "rejected" and row["revision"] == 2 and row["differences"] > 0
+        actions = [entry["action"] for entry in summary["audit"] if entry["run"] == run]
+        assert {"started", "checked", "accepted", "edited", "rejected"} <= set(actions)
+        assert summary["routines"][0]["readiness"] == "blocked" and summary["risk"]["score"] == 100
 
 
 @requires_database

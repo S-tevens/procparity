@@ -73,7 +73,7 @@ def main():
         accept = page.get_by_role("button", name="Accept this Python")
         expect(accept).to_be_enabled()
         accept.click()
-        expect(page.get_by_text(f"Accepted by {REVIEWER}").first).to_be_visible()
+        expect(page.locator("#run-view").get_by_text(f"Accepted by {REVIEWER}").first).to_be_visible()
         print("Accepted from the Decision step.")
 
         link = page.locator('a[href*="/export?format=md"]')

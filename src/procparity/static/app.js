@@ -35,6 +35,11 @@ const ICONS = {
   layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
   arrowIn: "M4 12h12M11 7l5 5-5 5M20 5v14",
   copy: "M9 9h10v10H9zM5 15V5h10",
+  dockLeft: "M3 4h18v16H3zM9 4v16",
+  chart: "M4 20V11M10 20V5M16 20v-6M21 20H3",
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
+  dockRight: "M3 4h18v16H3zM15 4v16",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
   shield: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
   bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
@@ -434,8 +439,8 @@ function crumbs(...items) {
 
 function workspacePage(next) {
   page = next;
-  for (const id of ["setup", "overview", "run-view"]) $(id).hidden = id !== next;
-  for (const [id, active] of [["overview-nav", next === "overview"], ["migration-nav", next === "setup"]]) {
+  for (const id of ["setup", "overview", "run-view", "insights"]) $(id).hidden = id !== next;
+  for (const [id, active] of [["overview-nav", next === "overview"], ["migration-nav", next === "setup"], ["insights-nav", next === "insights"]]) {
     if (active) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
   }
 }
@@ -650,6 +655,220 @@ function go(next, focusSelector) {
   renderRun();
   const target = focusSelector ? $("run-view").querySelector(focusSelector) : $("run-view").querySelector(".steps [aria-current=step]");
   target?.focus();
+}
+
+/* ---------- insights: risk dashboard and audit log (ref: GitLab security dashboard, observability, audit events) ---------- */
+
+let insightTab = "dashboard";
+let insightRange = "all";
+let insightData = null;
+let auditAction = "all";
+let auditQuery = "";
+
+async function showInsights(tab = insightTab, focus = false) {
+  leaveRun(); workspacePage("insights"); setNotice();
+  insightTab = tab;
+  const name = tab === "audit" ? "Audit log" : "Dashboard";
+  crumbs(["All runs", () => showOverview(true)], "Insights", name);
+  document.title = `${tab === "audit" ? "Audit log" : "Insights"} · ${TITLE}`;
+  route(`/?page=insights${tab === "audit" ? "&tab=audit" : ""}`);
+  if (!insightData) $("insights").replaceChildren(el("p", "Loading insights…", "muted"));
+  try { insightData = await api("/api/insights"); }
+  catch (error) { notify({ kind: "differ", title: "Could not load insights", text: error.message, where: "Insights", actionLabel: "Try again", action: () => showInsights(tab) }); return; }
+  if (page !== "insights") return;
+  renderInsights();
+  if (focus) $("main").focus();
+  refreshList().catch(() => {});
+}
+
+function hoursText(hours) {
+  if (hours === null || hours === undefined) return "—";
+  if (hours < 1 / 60) return "under a minute";
+  if (hours < 1) return `${Math.round(hours * 60)} min`;
+  if (hours < 48) return `${hours.toFixed(1)} h`;
+  return `${Math.round(hours / 24)} days`;
+}
+
+function renderInsights() {
+  const host = $("insights");
+  const tabs = el("nav", undefined, "segmented insight-tabs");
+  tabs.setAttribute("aria-label", "Insights views");
+  for (const [key, label, iconName] of [["dashboard", "Dashboard", "chart"], ["audit", "Audit log", "history"]]) {
+    const item = button(label, () => showInsights(key), "", iconName);
+    if (key === insightTab) item.setAttribute("aria-current", "page");
+    if (key === "audit") item.append(el("span", String(insightData.audit.length), "badge"));
+    tabs.append(item);
+  }
+  const title = el("h1", "Insights"); title.id = "insights-title";
+  host.replaceChildren(append(el("div", undefined, "insights-head"), title,
+    el("p", `Across the ${plural(insightData.runs.length, "most recent run")}. Every number comes from what the runs recorded.`, "muted")), tabs,
+    insightTab === "audit" ? auditView() : dashboardView());
+}
+
+function counterCard(kind, label, value, sub, hint) {
+  const card = append(el("div", undefined, `counter ${kind}`), append(el("div", undefined, "counter-label"), el("span", undefined, `dot ${kind}`), label),
+    el("strong", String(value)), el("small", sub));
+  card.title = hint;
+  return card;
+}
+
+function dashboardView() {
+  const { counters: c, risk, routines } = insightData;
+  const cards = append(el("div", undefined, "counters"),
+    counterCard("same", "Caught before shipping", c.caught.items, `in ${plural(c.caught.runs, "run")}`, "Differences a one-shot translation would have shipped, which ProcParity's tests and repair loop caught"),
+    counterCard("differ", "Open differences", c.differences.items, c.differences.runs ? `in ${plural(c.differences.runs, "run")}` : "none in the current revisions", "Tests where the current Python still gives a different result from the SQL"),
+    counterCard("wait", "Warnings to confirm", c.warnings.items, `in ${plural(c.warnings.runs, "undecided run")}`, "Required warnings a reviewer must tick before accepting"),
+    counterCard("wait", "Branches not reached", c.uncovered.items, `in ${plural(c.uncovered.runs, "run")}`, "SQL branches no test exercised"),
+    counterCard("differ", "Planted bugs not caught", c.survived.items, `in ${plural(c.survived.runs, "run")}`, "Deliberate bugs that every test still passed: a sign the tests are too weak"),
+    counterCard("plain", "Awaiting a decision", c.undecided.runs, `Median age: ${hoursText(c.undecided.median_hours)}`, "Runs with results that nobody has accepted or rejected yet"));
+  return append(el("div", undefined, "stack"), cards,
+    append(el("div", undefined, "insight-grid"), riskPanel(risk), parityPanel()),
+    readinessPanel(routines));
+}
+
+function svgNode(tag, attrs = {}, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function riskPanel(risk) {
+  const svg = svgNode("svg", { viewBox: "0 0 220 130", class: "gauge", role: "img", "aria-label": `Release risk ${risk.score} out of 100` });
+  const r = 88; const cx = 110; const cy = 112; const length = Math.PI * r;
+  const arc = `M${cx - r},${cy} A${r},${r} 0 0 1 ${cx + r},${cy}`;
+  svg.append(svgNode("path", { d: arc, class: "gauge-track" }));
+  let offset = 0;
+  for (const [kind, count] of [["same", risk.ready], ["wait", risk.review], ["differ", risk.blocked]]) {
+    if (!count || !risk.routines) continue;
+    const part = length * count / risk.routines;
+    svg.append(svgNode("path", { d: arc, class: `gauge-seg ${kind}`, "stroke-dasharray": `${Math.max(0, part - 3)} ${length}`, "stroke-dashoffset": String(-offset) }));
+    offset += part;
+  }
+  const level = risk.score >= 67 ? "differ" : risk.score >= 34 ? "wait" : "same";
+  svg.append(svgNode("text", { x: cx, y: cy - 18, class: `gauge-score ${level}` }, String(risk.score)));
+  svg.append(svgNode("text", { x: cx, y: cy + 2, class: "gauge-label" }, risk.score >= 67 ? "High release risk" : risk.score >= 34 ? "Medium release risk" : "Low release risk"));
+  const legend = append(el("ul", undefined, "gauge-legend"),
+    append(el("li"), el("span", undefined, "dot same"), `${risk.ready} ready to ship`),
+    append(el("li"), el("span", undefined, "dot wait"), `${risk.review} waiting for review`),
+    append(el("li"), el("span", undefined, "dot differ"), `${risk.blocked} blocked`));
+  return append(el("section", undefined, "panel"), el("h2", "Release risk"),
+    el("p", `Latest run of each of the ${plural(risk.routines, "routine")}. Blocked counts fully, waiting for review counts half.`, "hint"), svg, legend);
+}
+
+function parityPanel() {
+  const ranges = [["1d", "Last 24 hours", 24], ["7d", "Last 7 days", 168], ["30d", "Last 30 days", 720], ["all", "All time", Infinity]];
+  const hours = ranges.find(([key]) => key === insightRange)[2];
+  const cutoff = Date.now() - hours * 3600e3;
+  const runsShown = insightData.runs.filter((run) => run.tests && new Date(run.created).getTime() >= cutoff).sort((a, b) => a.created.localeCompare(b.created));
+  const chooser = el("select"); chooser.setAttribute("aria-label", "Time range"); chooser.style.width = "auto";
+  for (const [key, label] of ranges) { const option = el("option", label); option.value = key; chooser.append(option); }
+  chooser.value = insightRange;
+  chooser.addEventListener("change", () => { insightRange = chooser.value; renderInsights(); });
+  const head = append(el("div", undefined, "panel-head"), el("h2", "Parity over time"), chooser);
+  if (!runsShown.length) return append(el("section", undefined, "panel"), head, el("p", "No finished runs in this time range. Pick a longer range.", "muted"));
+
+  const W = 640; const H = 230; const L = 40; const R = 12; const T = 12; const B = 34;
+  const times = runsShown.map((run) => new Date(run.created).getTime());
+  const t0 = Math.min(...times); const t1 = Math.max(...times); const span = Math.max(t1 - t0, 3600e3);
+  const x = (t) => L + (W - L - R) * (t - t0) / span;
+  const y = (pct) => T + (H - T - B) * (1 - pct / 100);
+  const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "trend-chart", role: "img", "aria-label": "Share of tests matching the SQL for each run, ProcParity against a one-shot translation" });
+  for (const pct of [0, 25, 50, 75, 100]) {
+    svg.append(svgNode("line", { x1: L, x2: W - R, y1: y(pct), y2: y(pct), class: "grid" }));
+    svg.append(svgNode("text", { x: L - 6, y: y(pct) + 4, class: "axis end" }, `${pct}%`));
+  }
+  for (let i = 0; i <= 4; i += 1) {
+    const t = t0 + span * i / 4;
+    svg.append(svgNode("text", { x: x(t), y: H - 12, class: `axis ${i === 0 ? "start" : i === 4 ? "end" : "mid"}` },
+      new Date(t).toLocaleString(undefined, span > 72 * 3600e3 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" })));
+  }
+  for (const run of insightData.runs) {
+    if (!run.decision?.time) continue;
+    const t = new Date(run.decision.time).getTime();
+    if (t < t0 || t > t0 + span) continue;
+    const marker = svgNode("line", { x1: x(t), x2: x(t), y1: T, y2: H - B, class: `marker ${run.decision.action === "accept" ? "same" : "differ"}` });
+    marker.append(svgNode("title", {}, `${run.decision.action === "accept" ? "Accepted" : "Rejected"} by ${run.decision.actor}: ${run.title}`));
+    svg.append(marker);
+  }
+  const series = [["oneshot", (run) => 100 * run.baseline_same / run.baseline_total, "One-shot translation"], ["procparity", (run) => 100 * run.same / run.tests, "ProcParity"]];
+  for (const [kind, value, label] of series) {
+    const points = runsShown.filter((run) => (kind === "oneshot" ? run.baseline_total : run.tests));
+    svg.append(svgNode("polyline", { points: points.map((run) => `${x(new Date(run.created).getTime())},${y(value(run))}`).join(" "), class: `series ${kind}` }));
+    for (const run of points) {
+      const dot = svgNode("circle", { cx: x(new Date(run.created).getTime()), cy: y(value(run)), r: kind === "procparity" ? 3.5 : 2.5, class: `point ${kind}` });
+      dot.append(svgNode("title", {}, `${run.title}: ${label} ${Math.round(value(run))}% of tests the same`));
+      svg.append(dot);
+    }
+  }
+  const legend = append(el("p", undefined, "chart-legend hint"),
+    el("span", undefined, "key procparity"), "ProcParity", el("span", undefined, "key oneshot"), "One-shot translation",
+    el("span", undefined, "key accept"), "Accepted", el("span", undefined, "key reject"), "Rejected");
+  return append(el("section", undefined, "panel"), head, svg, legend);
+}
+
+function sparkline(values) {
+  const svg = svgNode("svg", { viewBox: "0 0 80 20", class: "spark", "aria-hidden": "true" });
+  if (!values.length) return svg;
+  const step = values.length > 1 ? 76 / (values.length - 1) : 0;
+  const pts = values.map((v, i) => `${2 + i * step},${18 - 16 * v / 100}`);
+  svg.append(svgNode("polyline", { points: pts.join(" "), class: "spark-line" }));
+  const last = pts.at(-1).split(",");
+  svg.append(svgNode("circle", { cx: last[0], cy: last[1], r: 2, class: values.at(-1) === 100 ? "spark-dot same" : "spark-dot differ" }));
+  return svg;
+}
+
+function readinessPanel(routines) {
+  const READY = { ready: ["Ready to ship", "same"], review: ["Waiting for review", "wait"], blocked: ["Blocked", "differ"] };
+  const rows = routines.map((item) => {
+    const [label, kind] = READY[item.readiness];
+    const name = button(item.title, () => selectRun(item.latest), "link-button");
+    name.title = `Open the latest ${item.title} run`;
+    return [name, chip(label, kind), `${item.same}/${item.tests}`, sparkline(item.trend),
+      item.decision ? append(el("span"), `${item.decision.action === "accept" ? "Accepted" : "Rejected"} by ${item.decision.actor} `, stamp(item.decision.time)) : el("span", "No decision yet", "faint"),
+      String(item.runs)];
+  });
+  return append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "Routine readiness"), el("span", "Latest run of each routine", "hint")),
+    table(["Routine", "Readiness", "Tests same", "Parity trend", "Last decision", "Runs"], rows, "readiness-table"));
+}
+
+const AUDIT_ACTIONS = { started: ["Started", "plain"], model: ["Gemini calls", "plain"], checked: ["Checked", "same"], edited: ["Edited", "wait"], accepted: ["Accepted", "same"], rejected: ["Rejected", "differ"], failed: ["Failed", "differ"] };
+
+function auditView() {
+  const matches = (entry) => (auditAction === "all" || entry.action === auditAction)
+    && (!auditQuery || `${entry.title} ${entry.actor} ${entry.detail}`.toLowerCase().includes(auditQuery.toLowerCase()));
+  const shown = insightData.audit.filter(matches);
+  const search = el("input"); search.type = "search"; search.placeholder = "Filter by run, person or note"; search.value = auditQuery;
+  search.setAttribute("aria-label", "Filter audit events");
+  const chooser = el("select"); chooser.setAttribute("aria-label", "Action"); chooser.style.width = "auto";
+  for (const [key, label] of [["all", "All actions"], ...Object.entries(AUDIT_ACTIONS).map(([k, [l]]) => [k, l])]) { const option = el("option", label); option.value = key; chooser.append(option); }
+  chooser.value = auditAction;
+  const body = el("div");
+  const draw = () => {
+    const rows = insightData.audit.filter(matches);
+    const limited = rows.slice(0, 300);
+    body.replaceChildren(el("p", `${plural(rows.length, "event")}${rows.length > limited.length ? `, showing the newest ${limited.length}` : ""}`, "hint"),
+      rows.length ? table(["Time", "Who", "Action", "Run", "Details"], limited.map((entry) => {
+        const [label, kind] = AUDIT_ACTIONS[entry.action];
+        const open = button(entry.title, () => selectRun(entry.run, entry.action === "edited" || entry.action === "accepted" || entry.action === "rejected" ? "decision" : undefined), "link-button");
+        return [stamp(entry.time), entry.actor, chip(label, kind), open, entry.detail || "—"];
+      }), "audit-table") : el("p", "No events match. Clear the filter or pick All actions.", "muted"));
+  };
+  search.addEventListener("input", () => { auditQuery = search.value; draw(); });
+  chooser.addEventListener("change", () => { auditAction = chooser.value; draw(); });
+  const csv = button("Download CSV", () => {
+    const quote = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const lines = [["time", "who", "action", "run", "run_id", "details"].join(",")]
+      .concat(insightData.audit.filter(matches).map((e) => [e.time, e.actor, e.action, e.title, e.run, e.detail].map(quote).join(",")));
+    const link = el("a"); link.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+    link.download = `procparity-audit-${new Date().toISOString().slice(0, 10)}.csv`; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }, "button", "download");
+  draw();
+  return append(el("section", undefined, "panel"),
+    append(el("div", undefined, "panel-head"), el("h2", "Audit log"), csv),
+    el("p", "Who started, checked, edited, accepted or rejected each run, newest first. Decisions keep the reviewer's name and note.", "hint"),
+    append(el("div", undefined, "audit-tools"), append(el("label", undefined, "search"), icon("search"), search), chooser), body);
 }
 
 /* ---------- run view ---------- */
@@ -1049,12 +1268,131 @@ function modelTable(calls) {
   ]));
 }
 
+/** Human edits in order, each with the code it produced (the next edit's "before", or the current code). */
+function revisionEdits(result) {
+  const edits = result.review.filter((item) => item.action === "edit");
+  return edits.map((edit, index) => ({ ...edit, code: (edits[index + 1]?.previous_candidate?.code) ?? result.candidate.code }));
+}
+
+/* ---------- version graph (ref: Git Graph's commit lanes) ---------- */
+
+function shortHash(text = "") {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, "0").slice(0, 7);
+}
+
+const LANES = ["main", "repair", "oneshot"];
+
+/** Every version as a commit: lane, parents, refs, test result. Oldest first. */
+function versionCommits(result, s) {
+  const commits = [];
+  const add = (commit) => { commits.push({ refs: [], parents: [], ...commit }); return commits.length - 1; };
+  const started = record.created;
+  const agent = (item) => (/gemini/i.test(item.origin || "") ? "Gemini" : "Prepared");
+  const agentFull = (item) => (/gemini/i.test(item.origin || "") ? `Gemini${item.model ? ` (${item.model})` : ""}` : "Prepared translation");
+  const tally = (rows) => ({ same: rows.filter((row) => row.passed).length, total: rows.length });
+  const root = add({ lane: 0, kind: "sql", text: "Original PL/pgSQL", full: `${result.routine.name}: the original PL/pgSQL routine`, author: "Legacy SQL", time: started, hash: shortHash(result.fixture.source), refs: [["source", "sql"]] });
+  add({ lane: 2, kind: "oneshot", parents: [root], text: "One-shot translation", full: "One-shot translation, written in one go and kept only for comparison", author: agent(result.baseline), authorFull: agentFull(result.baseline), time: started, hash: shortHash(result.baseline.code), tests: tally(result.baseline_tests), testsLabel: "all tests", refs: [["one-shot", "dead"]], key: "baseline", faded: true });
+  let tip = root;
+  result.attempts.forEach((item, index) => {
+    const last = index === result.attempts.length - 1;
+    tip = add({ lane: 1, kind: "attempt", parents: [tip], key: `attempt-${item.number}`,
+      text: item.number === 1 ? "First Python version" : `Repair ${item.number - 1}${item.changes?.length ? `: ${item.changes[0]}` : ""}`,
+      author: agent(item), authorFull: agentFull(item), time: started, hash: shortHash(item.code), tests: { same: item.parity.passed, total: item.parity.total }, testsLabel: "Set A",
+      refs: last ? [["repair-loop", "py"]] : [] });
+  });
+  const edits = revisionEdits(result);
+  let head = add({ lane: 0, kind: "merge", parents: [root, tip], revision: 1, key: result.attempts.length ? `attempt-${result.attempts.at(-1).number}` : undefined,
+    text: "Revision 1", full: "Revision 1: the repair loop's last version, checked on the tests kept back until the end", author: "ProcParity", time: started, hash: shortHash(result.attempts.at(-1)?.code || "") });
+  for (const edit of edits) {
+    head = add({ lane: 0, kind: "edit", parents: [head], revision: edit.revision, key: `rev-${edit.revision}`,
+      text: `Revision ${edit.revision}${edit.note ? `: ${edit.note}` : ""}`, full: `Revision ${edit.revision}, edited by ${edit.actor}${edit.note ? `: ${edit.note}` : ""}`, author: edit.actor, time: edit.time, hash: shortHash(edit.code) });
+  }
+  const last = commits[head];
+  last.tests = tally(s.tests);
+  last.testsLabel = "all tests";
+  last.refs.unshift(["HEAD", "head"]);
+  for (const item of result.review.filter((entry) => entry.action !== "edit")) {
+    const target = commits.find((commit) => commit.revision === item.revision);
+    if (target) target.refs.push([`${item.action === "accept" ? "✓" : "✗"} ${item.actor}`, item.action === "accept" ? "same" : "differ", `${item.action === "accept" ? "Accepted" : "Rejected"} by ${item.actor}${item.note ? `: ${item.note}` : ""}`]);
+  }
+  if (!result.review.some((entry) => entry.action !== "edit" && entry.revision === result.revision)) last.refs.push(["undecided", "wait", "No one has accepted or rejected this revision yet"]);
+  return commits;
+}
+
+function versionGraph(result, s) {
+  const commits = versionCommits(result, s);
+  const rows = commits.map((commit, index) => ({ ...commit, index })).reverse();
+  const at = new Map(rows.map((row, position) => [row.index, position]));
+  const H = 36; const X = (lane) => 14 + lane * 18; const Y = (position) => position * H + H / 2;
+  const width = X(LANES.length - 1) + 14;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "graph-lines");
+  svg.setAttribute("width", width); svg.setAttribute("height", rows.length * H);
+  svg.setAttribute("aria-hidden", "true");
+  const draw = (tag, attrs) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); svg.append(node); return node; };
+  for (const row of rows) {
+    for (const parent of row.parents) {
+      const child = { x: X(row.lane), y: Y(at.get(row.index)) };
+      const base = { x: X(commits[parent].lane), y: Y(at.get(parent)) };
+      let d;
+      if (child.x === base.x) d = `M${child.x},${child.y} L${base.x},${base.y}`;
+      else if (row.lane > commits[parent].lane) d = `M${child.x},${child.y} L${child.x},${base.y - H} C${child.x},${base.y - H / 2} ${base.x},${base.y - H / 2} ${base.x},${base.y}`;
+      else d = `M${child.x},${child.y} C${child.x},${child.y + H / 2} ${base.x},${child.y + H / 2} ${base.x},${child.y + H} L${base.x},${base.y}`;
+      const lane = Math.max(row.lane, commits[parent].lane);
+      draw("path", { d, class: `edge lane-${LANES[lane]}${row.faded ? " faded" : ""}` });
+    }
+  }
+  for (const row of rows) {
+    const cx = X(row.lane); const cy = Y(at.get(row.index));
+    const dot = draw("circle", { cx, cy, r: row.kind === "merge" || row.refs.some(([, kind]) => kind === "head") ? 5.5 : 4.5, class: `node lane-${LANES[row.lane]} ${row.kind}` });
+    if (row.refs.some(([, kind]) => kind === "head")) dot.classList.add("head");
+  }
+
+  const pairs = new Set(versionPairs(result).map((pair) => pair.key));
+  const body = el("tbody");
+  for (const row of rows) {
+    const tr = el("tr");
+    if (row.faded) tr.classList.add("faded");
+    const desc = append(el("td", undefined, "graph-desc"), ...row.refs.map(([label, kind, hint]) => { const ref = el("span", label, `ref ${kind}`); if (hint) ref.title = hint; return ref; }), el("span", row.text, "graph-text"));
+    desc.title = row.full || row.text;
+    const tests = row.tests && row.tests.total
+      ? append(el("span", undefined, `graph-tests ${row.tests.same === row.tests.total ? "same" : "differ"}`), icon(row.tests.same === row.tests.total ? "checkCircle" : "xCircle"), `${row.tests.same}/${row.tests.total}`)
+      : el("span", "—", "faint");
+    if (row.tests?.total) tests.title = `${row.tests.same} of ${row.tests.total} ${row.testsLabel === "Set A" ? "tests used while writing" : row.testsLabel} gave the same result as the SQL`;
+    const hash = el("code", row.hash, "graph-hash");
+    hash.title = "Short fingerprint of this version's code. The same code always gets the same fingerprint.";
+    append(tr, el("td", undefined, "graph-lane-cell"), desc, append(el("td"), tests), append(el("td", undefined, "graph-date"), stamp(row.time)), (() => { const cell = el("td", row.author, "graph-author"); cell.title = row.authorFull || row.author; return cell; })(), append(el("td"), hash));
+    const open = row.kind === "sql" ? () => go("code") : row.key && pairs.has(row.key) ? () => { compareKey = row.key; go("attempts", "#compare-pick"); document.getElementById("compare")?.scrollIntoView({ block: "start" }); } : null;
+    if (open) {
+      tr.tabIndex = 0; tr.classList.add("clickable");
+      tr.title = row.kind === "sql" ? "Open the original SQL" : "Show what changed in this version";
+      tr.addEventListener("click", open);
+      tr.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
+    }
+    if (row.key && row.key === compareKey) tr.setAttribute("aria-current", "true");
+    body.append(tr);
+  }
+  const head = append(el("thead"), append(el("tr"), ...["Graph", "Description", "Tests", "Date", "Author", "Version"].map((label) => el("th", label))));
+  const tableNode = append(el("table", undefined, "graph-table"), head, body);
+  tableNode.style.setProperty("--graph-w", `${width}px`);
+  tableNode.style.setProperty("--row-h", `${H}px`);
+  const wrap = append(el("div", undefined, "graph-wrap"), tableNode, svg);
+  wrap.style.setProperty("--row-h", `${H}px`);
+  const legend = append(el("p", undefined, "graph-legend hint"),
+    el("span", undefined, "key main"), "Revisions", el("span", undefined, "key repair"), "Repair loop", el("span", undefined, "key oneshot"), "One-shot (never shipped)",
+    el("span", "Click a row to see what changed in it.", "faint"));
+  return append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), icon("history"), "Version graph", el("span", String(commits.length), "badge"))), wrap, legend);
+}
+
 /** Every version of the Python in order, and each neighbouring pair as a comparison. */
 function versionPairs(result) {
   const versions = [
     { key: "baseline", label: "One-shot translation", code: result.baseline.code },
     ...result.attempts.map((attempt) => ({ key: `attempt-${attempt.number}`, label: `Attempt ${attempt.number}`, code: attempt.code })),
   ];
+  for (const edit of revisionEdits(result)) versions.push({ key: `rev-${edit.revision}`, label: `Revision ${edit.revision} (edited by ${edit.actor})`, code: edit.code });
   const last = versions.at(-1);
   if (result.candidate.code.trim() !== last.code.trim()) versions.push({ key: "current", label: `Current Python (revision ${result.revision})`, code: result.candidate.code });
   const pairs = versions.slice(1).map((version, index) => ({ key: version.key, from: versions[index], to: version }));
@@ -1097,7 +1435,7 @@ function actorFor(origin = "") {
 
 function comment(actor, when, ...body) {
   const avatar = el("span", undefined, `avatar ${actor.avatar}`);
-  if (actor.avatar === "checker") avatar.append(append(el("span", undefined, "brand-mark"), el("span"), el("span")));
+  if (actor.avatar === "checker") { const logo = el("img", undefined, "brand-logo"); logo.src = "/assets/logo.png"; logo.alt = ""; avatar.append(logo); }
   else avatar.append(icon(actor.glyph));
   return append(el("li"), avatar,
     append(el("article", undefined, "comment"),
@@ -1158,6 +1496,7 @@ function attemptsView(result, s) {
   const intro = el("p", "Each round ran the tests used while writing. When a result differed, the failing tests went back for a fix, then everything ran again.", "hint");
   intro.style.marginBottom = "16px";
   return append(el("div", undefined, "stack"),
+    versionGraph(result, s),
     append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), append(el("h2"), "How the Python got here", el("span", String(result.attempts.length), "badge"))), intro, thread(result, s)),
     compareVersions(result),
     panel("One-shot translation for comparison", el("p", `${result.baseline.origin}. Written in one go with no tests and no repair.`, "hint"), spaced(disclosure("Show its Python", el("pre", result.baseline.code, "json")), 8)),
@@ -1401,9 +1740,71 @@ $("overview-batch").addEventListener("click", async (event) => {
   }
 });
 $("overview-nav").addEventListener("click", () => showOverview(true));
+$("insights-nav").addEventListener("click", () => showInsights("dashboard", true));
 $("samples-tab").addEventListener("click", () => setSource("sample"));
 $("upload-tab").addEventListener("click", () => setSource("upload"));
 $("run-search").addEventListener("input", renderRunLinks);
+
+/* ---------- light / dark theme (the choice is applied in <head> before the page paints) ---------- */
+const THEME_KEY = "procparity.theme";
+function applyTheme(theme, save = true) {
+  document.documentElement.dataset.theme = theme;
+  const light = theme === "light";
+  const toggle = $("theme-toggle");
+  toggle.replaceChildren(icon(light ? "sun" : "moon"), el("span", light ? "Light theme" : "Dark theme"), el("span", undefined, "switch-track"));
+  toggle.setAttribute("aria-pressed", String(light));
+  toggle.setAttribute("aria-label", "Light theme");
+  toggle.title = `Switch to the ${light ? "dark" : "light"} theme`;
+  if (save) { try { localStorage.setItem(THEME_KEY, theme); } catch { /* private mode */ } }
+}
+applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark", false);
+$("theme-toggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
+
+/* ---------- dock "Your runs" left or right (wide screens only) ---------- */
+const DOCK_KEY = "procparity.runs-side";
+function dockRuns(side, save = true) {
+  const right = side === "right";
+  document.querySelector(".window").classList.toggle("runs-right", right);
+  const dock = $("dock-runs");
+  const label = `Move Your runs to the ${right ? "left" : "right"} side`;
+  dock.setAttribute("aria-label", label); dock.title = label;
+  dock.replaceChildren(icon(right ? "dockLeft" : "dockRight"));
+  if (save) { try { localStorage.setItem(DOCK_KEY, side); } catch { /* private mode */ } }
+}
+let dockSide = "left";
+try { dockSide = localStorage.getItem(DOCK_KEY) === "right" ? "right" : "left"; } catch { /* private mode */ }
+dockRuns(dockSide, false);
+$("dock-runs").addEventListener("click", () => { dockSide = dockSide === "right" ? "left" : "right"; dockRuns(dockSide); });
+
+// Drag the panel's header towards either edge; drop zones light up while dragging.
+(() => {
+  const handle = $("context-head");
+  const zones = ["left", "right"].map((side) => { const zone = el("div", undefined, `dock-zone ${side}`); zone.setAttribute("aria-hidden", "true"); document.body.append(zone); return zone; });
+  let drag = null;
+  const target = (x) => (x > innerWidth / 2 ? "right" : "left");
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest("button") || innerWidth <= 1100) return;
+    drag = { x: event.clientX, moved: false };
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(event.clientX - drag.x) < 8) return;
+    drag.moved = true;
+    document.body.classList.add("docking");
+    const side = target(event.clientX);
+    zones.forEach((zone) => zone.classList.toggle("active", zone.classList.contains(side)));
+  });
+  const end = (event) => {
+    if (!drag) return;
+    if (drag.moved) { dockSide = target(event.clientX); dockRuns(dockSide); }
+    drag = null;
+    document.body.classList.remove("docking");
+    zones.forEach((zone) => zone.classList.remove("active"));
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+})();
 for (const radio of document.querySelectorAll('input[name="mode"]')) radio.addEventListener("change", modeHelp);
 for (const target of ["source", "schema", "seed"]) {
   $(`${target}-file`).addEventListener("change", async (event) => {
@@ -1499,6 +1900,8 @@ async function openFromUrl() {
   if (run && /^[0-9a-f]{32}$/.test(run)) {
     if (run === selected && record?.result) go(stepFrom(params.get("view")) || "code");
     else await selectRun(run);
+  } else if (params.get("page") === "insights") {
+    await showInsights(params.get("tab") === "audit" ? "audit" : "dashboard");
   } else if (params.get("new")) {
     showSetup();
     if (params.get("new") === "gemini" && config.gemini_available) { $("mode-gemini").checked = true; modeHelp(); }

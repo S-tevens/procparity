@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
+from .insights import insights
 from . import access
 from .contracts import TestInput
 from .database import FixtureError, lock_shared_databases, validate_sources
@@ -195,6 +196,17 @@ def create_app(store=None):
                 runs.append({"name": record["title"], "error": record["error"] or "Run failed"})
         modes = {run["result"]["mode"] for run in runs if "result" in run}
         return Response(dashboard(runs, modes.pop() if len(modes) == 1 else "mixed"), media_type="text/html")
+
+    @app.get("/api/insights")
+    def insight_summary():
+        """Risk counters, per-routine readiness and the audit trail across the most recent 100 runs."""
+        records = []
+        for run in store.list():
+            try:
+                records.append(store.get(run["id"]))
+            except KeyError:
+                continue
+        return insights(records)
 
     @app.get("/api/runs/{run_id}")
     def read(run_id: str):

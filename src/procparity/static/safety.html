@@ -6,11 +6,17 @@
   <title>How ProcParity keeps generated code safe</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script>try{var t=localStorage.getItem("procparity.theme");if(!t)t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap">
   <style>
     :root { color-scheme: dark; --bg: #141518; --panel: #1c1d21; --raised: #25262b; --line: #2e3036; --text: #f4f4f5;
       --muted: #9b9ca4; --faint: #6f707a; --blue: #5a90ff; --same: #4ccf7a; --differ: #f2626b; --py: #b48cff; --sql: #5cc6d3;
+      --code: #e9e3ff; --red-text: #ffb3b8;
       --sans: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, ui-monospace, monospace; }
+    :root[data-theme=light] { color-scheme: light; --bg: #f5f6f8; --panel: #ffffff; --raised: #eceef2; --line: #dfe2e7; --text: #17191e;
+      --muted: #555b66; --faint: #858b96; --blue: #1f56d6; --same: #16803f; --differ: #cc2f3a; --py: #6c3fd1; --sql: #0b7c8a; --code: #3b2a7a; --red-text: #a8202a; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
     a { color: var(--blue); text-decoration: none; }
@@ -37,16 +43,16 @@
     .card h2 { font-size: 18px; margin: 0 0 4px; }
     .card .where { color: var(--faint); font-size: 13px; margin: 0 0 12px; }
     .card ul { margin: 0; padding-left: 18px; }
-    .card li { margin: 0 0 6px; color: #d7d7db; }
+    .card li { margin: 0 0 6px; color: var(--text); }
     .tried { border-left: 1px solid var(--line); padding-left: 22px; }
     .tried h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
     .attempt { margin: 0 0 12px; }
-    .attempt pre { margin: 0; background: var(--raised); border-radius: 8px 8px 0 0; padding: 8px 12px; color: #e9e3ff; white-space: pre-wrap; }
+    .attempt pre { margin: 0; background: var(--raised); border-radius: 8px 8px 0 0; padding: 8px 12px; color: var(--code); white-space: pre-wrap; }
     .attempt .outcome { margin: 0; border-radius: 0 0 8px 8px; padding: 7px 12px; font-size: 13px;
-      background: rgba(242, 98, 107, .12); color: #ffb3b8; font-family: var(--mono); }
+      background: rgba(242, 98, 107, .12); color: var(--red-text); font-family: var(--mono); }
     .limits { margin-top: 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; }
     .limits h2 { font-size: 18px; margin: 0 0 10px; }
-    .limits li { color: #d7d7db; margin-bottom: 6px; }
+    .limits li { color: var(--text); margin-bottom: 6px; }
     .note { color: var(--faint); font-size: 13px; margin-top: 28px; }
     @media (max-width: 760px) {
       .card { grid-template-columns: 1fr; }
@@ -158,7 +164,7 @@
         </div>
         <div class="tried">
           <h3>Observed</h3>
-          <p style="margin:0;color:#d7d7db">In every case on this page the table snapshots taken before and after were identical: nothing the candidate attempted reached the data.</p>
+          <p style="margin:0;color:var(--text)">In every case on this page the table snapshots taken before and after were identical: nothing the candidate attempted reached the data.</p>
         </div>
       </section>
     </li>
