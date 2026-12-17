@@ -363,3 +363,30 @@ def test_gemini_mode_password_gate(monkeypatch, tmp_path):
         assert locked.status_code == 429
         other = client.post("/api/runs", json=body, headers={"X-Forwarded-For": "198.51.100.4", access.HEADER: "correct horse"})
         assert other.status_code == 422
+
+
+def test_run_refs_people_search_and_reviewer_assignment(tmp_path):
+    with TestClient(create_app(Store(tmp_path / "runs.sqlite"))) as client:
+        start = {"sample_id": "half_cent_fee", "mutations": False, "owner": "Priya", "change_ticket": "MIG-9"}
+        assert client.post("/api/runs", json={**start, "reviewer": " priya "}).status_code == 422
+        run = client.post("/api/runs", json={**start, "reviewer": "Rohith"}).json()
+        ref = run["ref"]
+        assert len(ref) == 7 and run["id"].startswith(ref) and run["reviewer"] == "Rohith"
+        assert client.get(f"/api/runs/{ref}").json()["id"] == run["id"]
+        assert client.get("/api/runs/zzzzzzz").status_code == 404
+        record = await_run(client, run["id"])
+        listed = client.get("/api/runs").json()[0]
+        assert {k: listed[k] for k in ("ref", "owner", "ticket", "reviewer")} == {"ref": ref, "owner": "Priya", "ticket": "MIG-9", "reviewer": "Rohith"}
+        flags = [item["id"] for item in record["result"]["flags"] if item["required"]]
+        accept = {"revision": 1, "action": "accept", "acknowledgments": flags}
+        blocked = client.post(f"/api/runs/{ref}/review", json={**accept, "actor": "Jeeva"})
+        assert blocked.status_code == 409 and "assigned to Rohith" in blocked.text
+        assert client.post(f"/api/runs/{ref}/assign", json={"reviewer": "PRIYA"}).status_code == 409
+        assert client.post(f"/api/runs/{ref}/assign", json={"reviewer": "Jeeva", "actor": "Rohith"}).json()["reviewer"] == "Jeeva"
+        assert client.post(f"/api/runs/{ref}/review", json={**accept, "actor": "jeeva"}).status_code == 200
+        listed = client.get("/api/runs").json()[0]
+        assert listed["status"] == "accepted" and listed["decision"]["actor"] == "jeeva"
+        log = client.get("/api/insights").json()["audit"]
+        assigned = [entry["detail"] for entry in log if entry["action"] == "assigned"]
+        assert sorted(assigned) == ["Review assigned to Jeeva", "Review assigned to Rohith"]
+        assert all(entry["ref"] == ref and entry["ticket"] == "MIG-9" for entry in log)

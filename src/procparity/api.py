@@ -38,6 +38,7 @@ class CreateRun(BaseModel):
     mutations: bool = True
     owner: str = Field(default="", max_length=120)
     change_ticket: str = Field(default="", max_length=80)
+    reviewer: str = Field(default="", max_length=120)
 
 
 class CreateBatch(BaseModel):
@@ -46,6 +47,12 @@ class CreateBatch(BaseModel):
     mutations: bool = True
     owner: str = Field(default="", max_length=120)
     change_ticket: str = Field(default="", max_length=80)
+    reviewer: str = Field(default="", max_length=120)
+
+
+class Assign(BaseModel):
+    reviewer: str = Field(min_length=1, max_length=120)
+    actor: str = Field(default="", max_length=120)
 
 
 class Review(BaseModel):
@@ -152,16 +159,20 @@ def create_app(store=None):
                 raise HTTPException(422, "Uploaded fixtures require Gemini mode.")
             selected = {"name": payload.title, "source": payload.source, "schema": payload.schema_sql,
                         "seed": payload.seed, "ordered": payload.ordered}
-        owner, ticket = payload.owner.strip(), payload.change_ticket.strip()
+        owner, ticket, reviewer = payload.owner.strip(), payload.change_ticket.strip(), payload.reviewer.strip()
         if payload.mode == "gemini" and (not owner or not ticket):
             raise HTTPException(422, "Enter the migration owner and change ticket.")
+        if payload.mode == "gemini" and not reviewer:
+            raise HTTPException(422, "Enter the reviewer who will accept or reject this change.")
+        if reviewer and reviewer.casefold() == (owner or "Demo migration engineer").casefold():
+            raise HTTPException(422, "Pick a reviewer other than the migration owner.")
         selected["release"] = {"owner": owner or "Demo migration engineer", "ticket": ticket or "DEMO-001"}
         selected["tests"] = [test.model_dump() for test in payload.tests]
         try:
             validate_sources(selected["schema"], selected["seed"], selected["source"])
         except FixtureError as exc:
             raise HTTPException(422, str(exc)) from None
-        run_id = store.create(selected["name"], payload.mode)
+        run_id = store.create(selected["name"], payload.mode, selected["release"]["owner"], selected["release"]["ticket"], reviewer)
         request.app.state.executor.submit(
             execute_job, store, run_id, run_pipeline, selected, payload.mode, mutations=payload.mutations
         )
@@ -177,7 +188,8 @@ def create_app(store=None):
         if payload.mode == "gemini":
             allow_gemini(request)
         return [start(CreateRun(mode=payload.mode, sample_id=key, mutations=payload.mutations,
-                                owner=payload.owner, change_ticket=payload.change_ticket), request)
+                                owner=payload.owner, change_ticket=payload.change_ticket,
+                                reviewer=payload.reviewer), request)
                 for key in dict.fromkeys(ids)]
 
     @app.get("/api/batches/report", include_in_schema=False)
@@ -225,6 +237,7 @@ def create_app(store=None):
     @app.post("/api/runs/{run_id}/review")
     def review(run_id: str, payload: Review, request: Request):
         try:
+            run_id = store.resolve(run_id)
             if payload.action == "edit":
                 validate(payload.code)
             previous = store.review(
@@ -241,6 +254,15 @@ def create_app(store=None):
                 execute_job, store, run_id, verify_edit, previous, payload.code, note=payload.note, actor=payload.actor.strip() or "Demo migration engineer"
             )
         return store.get(run_id)
+
+    @app.post("/api/runs/{run_id}/assign")
+    def assign(run_id: str, payload: Assign):
+        try:
+            return store.assign(run_id, payload.reviewer, payload.actor)
+        except KeyError:
+            raise HTTPException(404, "Run not found") from None
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.get("/api/runs/{run_id}/export")
     def export(run_id: str, format: Literal["md", "pdf"] = Query(default="md")):

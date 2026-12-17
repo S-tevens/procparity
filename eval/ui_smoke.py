@@ -85,6 +85,18 @@ def main():
         assert expected <= names, f"bundle is missing {sorted(expected - names)}"
         print(f"Bundle downloads with {len(names)} files.")
 
+        ref = page.locator("#run-view .run-head .run-ref").first.inner_text().strip()
+        assert len(ref) == 7, f"run ID should be 7 characters, got {ref!r}"
+        search = page.locator("#run-search")
+        search.fill(f'decided-by:"{REVIEWER}" is:accepted')
+        expect(page.locator("#runs .run-link").first).to_contain_text(ref)
+        search.fill(ref)
+        expect(page.locator("#runs .run-link")).to_have_count(1)
+        search.fill("reviewer:nobody-has-this-name")
+        expect(page.locator("#runs .empty-history")).to_contain_text("reviewer is")
+        search.fill("")
+        print(f"Search finds run {ref} by ID and by who decided it.")
+
         page.goto(BASE + "/safety")
         expect(page.get_by_role("heading", name="How we keep generated code safe")).to_be_visible()
         browser.close()

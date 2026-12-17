@@ -22,11 +22,18 @@ def _median(values):
     return round(median(values), 2) if values else None
 
 
+def people(record):
+    """Owner, ticket and assigned reviewer, from the run columns or (older runs) the stored fixture."""
+    release = ((record.get("result") or {}).get("fixture") or {}).get("release") or {}
+    return {"ref": record["id"][:7], "owner": record.get("owner") or release.get("owner"),
+            "ticket": record.get("ticket") or release.get("ticket"), "reviewer": record.get("reviewer")}
+
+
 def summarize(record):
     """One row per run: what it found and where its review stands."""
     result = record.get("result")
     row = {
-        "id": record["id"], "title": record["title"], "mode": record["mode"], "state": record["state"],
+        "id": record["id"], **people(record), "title": record["title"], "mode": record["mode"], "state": record["state"],
         "created": record["created"], "updated": record["updated"], "error": record.get("error"),
         "routine": None, "revision": None, "tests": None, "same": None, "unseen": None, "unseen_same": None,
         "differences": 0, "warnings": 0, "uncovered": 0, "survived": 0, "baseline_same": None, "baseline_total": None,
@@ -60,10 +67,21 @@ def summarize(record):
 
 def audit(record):
     """Every recorded action on one run, oldest first."""
+    entries = _audit(record)
+    who = people(record)
+    for entry in entries:
+        entry.update(ref=who["ref"], owner=who["owner"], ticket=who["ticket"], reviewer=who["reviewer"])
+    return entries
+
+
+def _audit(record):
     entries = [{"time": record["created"], "run": record["id"], "title": record["title"],
                 "action": "started", "actor": "Gemini" if record["mode"] == "gemini" else "Prepared translation",
                 "detail": "Gemini writes the Python" if record["mode"] == "gemini" else "Prepared translation"}]
     result = record.get("result")
+    for item in record.get("assignments") or []:
+        entries.append({"time": item["time"], "run": record["id"], "title": record["title"], "action": "assigned",
+                        "actor": item.get("by") or "Reviewer", "detail": f"Review assigned to {item['reviewer']}"})
     calls = record.get("events") or []
     if calls:
         failed = sum(call.get("status") != "ok" for call in calls)
@@ -127,5 +145,11 @@ def insights(records, now=None):
     blocked = sum(item["readiness"] == "blocked" for item in routines)
     review = sum(item["readiness"] == "review" for item in routines)
     score = round(100 * (blocked + 0.5 * review) / len(routines)) if routines else 0
-    return {"runs": runs, "audit": log, "counters": counters, "routines": routines,
+    queue = {}
+    for run in undecided:
+        queue.setdefault(run["reviewer"] or "", []).append(run)
+    reviewers = [{"reviewer": name or None, "runs": len(items), "oldest_hours": max(_hours(item["created"], now) for item in items),
+                  "ids": [item["id"] for item in sorted(items, key=lambda item: item["created"])][:20]}
+                 for name, items in sorted(queue.items(), key=lambda pair: (not pair[0], -len(pair[1]), pair[0].casefold()))]
+    return {"runs": runs, "audit": log, "reviewers": reviewers, "counters": counters, "routines": routines,
             "risk": {"score": score, "blocked": blocked, "review": review, "ready": len(routines) - blocked - review, "routines": len(routines)}}

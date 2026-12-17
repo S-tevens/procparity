@@ -16,6 +16,8 @@ const ICONS = {
   play: "M7 4.5v15l12-7.5z",
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16M8 7h7",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  filter: "M4 5h16l-6 7.5V19l-4 1.5v-8z",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5h.01",
   check: "M5 12.5l4.5 4.5L19 7.5",
   checkCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6",
   xCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6",
@@ -401,7 +403,8 @@ function runStatus(run) {
   }
   if (run.state === "failed") return ["Run failed", "differ"];
   if (run.state !== "complete") return ["Running", "wait"];
-  return ["Finished", "plain"];
+  const known = { accepted: ["Accepted", "same"], rejected: ["Rejected", "differ"], differs: ["Differs", "differ"], undecided: ["Matches", "same"] }[run.status];
+  return known || ["Finished", "plain"];
 }
 
 /* ---------- the test strip ---------- */
@@ -502,23 +505,128 @@ function renderRunFilter() {
   }));
 }
 
+/* GitHub-style search: free text plus qualifiers such as reviewer:rohith or is:accepted. */
+const QUALIFIERS = {
+  owner: ["owner", "owner"], assignee: ["owner", "owner"], reviewer: ["reviewer", "reviewer"], ticket: ["ticket", "ticket"],
+  "decided-by": ["decider", "decided by"], is: ["status", "status"], mode: ["mode", "mode"], assigned: ["assigned", "assigned to"], id: ["ref", "ID"],
+};
+const STATUS_WORDS = { accepted: ["accepted"], rejected: ["rejected"], undecided: ["undecided", "differs"], differs: ["differs"], failed: ["failed"], running: ["running"] };
+
+function parseQuery(text) {
+  const terms = [], filters = [];
+  for (const match of text.matchAll(/([a-z-]+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)/gi)) {
+    const [, key, quoted, bare, phrase, word] = match;
+    if (key && QUALIFIERS[key.toLowerCase()]) filters.push([QUALIFIERS[key.toLowerCase()][0], (quoted ?? bare).toLowerCase(), key.toLowerCase()]);
+    else terms.push((phrase ?? word ?? match[0]).replace(/^#/, "").toLowerCase());
+  }
+  return { terms, filters };
+}
+
+const runFields = (run) => ({
+  title: run.title, ref: run.ref || run.id.slice(0, 7), owner: run.owner || "", ticket: run.ticket || "", reviewer: run.reviewer || "",
+  decider: run.decision?.actor || runDetails.get(run.id)?.decision?.actor || "", mode: run.mode === "demo" ? "prepared demo" : "gemini",
+  status: runStatus(run)[0] === "Accepted" ? "accepted" : runStatus(run)[0] === "Rejected" ? "rejected" : run.status || "",
+});
+
+function runMatches(run, { terms, filters }) {
+  const fields = runFields(run);
+  const hay = Object.values(fields).join(" ").toLowerCase();
+  if (!terms.every((term) => hay.includes(term))) return false;
+  return filters.every(([field, value]) => {
+    if (field === "status") return (STATUS_WORDS[value] || [value]).includes(fields.status);
+    if (field === "assigned") { const me = value === "me" ? rememberedName().toLowerCase() : value; return !!me && fields.reviewer.toLowerCase() === me; }
+    if (field === "ref") return fields.ref.startsWith(value.replace(/^#/, ""));
+    return fields[field].toLowerCase().includes(value);
+  });
+}
+
+function describeQuery({ terms, filters }) {
+  const parts = filters.map(([field, value, key]) => `${QUALIFIERS[key][1]} is ${value === "me" && field === "assigned" ? "you" : `“${value}”`}`);
+  if (terms.length) parts.push(`matching “${terms.join(" ")}”`);
+  return parts.join(", ");
+}
+
+/** Put one qualifier in the search box (replacing any earlier value for it), or remove it when value is empty. */
+function setQualifier(key, value) {
+  const box = $("run-search");
+  const kept = box.value.replace(new RegExp(`(^|\\s)${key}:(?:"[^"]*"|\\S+)`, "gi"), " ").replace(/\s+/g, " ").trim();
+  const token = value ? `${key}:${/\s/.test(value) ? `"${value}"` : value}` : "";
+  box.value = [kept, token].filter(Boolean).join(" ");
+  renderRunLinks();
+}
+
+function distinct(field) {
+  return [...new Map(runs.map((run) => runFields(run)[field]).filter(Boolean).map((value) => [value.toLowerCase(), value])).values()].sort((a, b) => a.localeCompare(b));
+}
+
+function renderPeopleFilters() {
+  const query = parseQuery($("run-search").value);
+  const current = (key) => query.filters.find(([, , name]) => name === key)?.[1] || "";
+  const mine = rememberedName();
+  const assigned = mine ? runs.filter((run) => (run.reviewer || "").toLowerCase() === mine.toLowerCase() && ["undecided", "differs"].includes(runFields(run).status)).length : 0;
+  const meChip = button("Assigned to me", () => {
+    if (!rememberedName()) {
+      fixIt({ title: "Add your name first", text: "ProcParity finds your queue by the name you use when you review. Enter it on any run's Decision tab, or type assigned:<your name> in search.",
+        field: $("run-search"), where: "Your runs › Find a run" });
+      return;
+    }
+    setQualifier("assigned", current("assigned") ? "" : "me");
+  }, "filter-chip mine");
+  meChip.title = mine ? `Runs waiting for ${mine} to accept or reject` : "Runs assigned to you for review";
+  meChip.setAttribute("aria-pressed", String(!!current("assigned")));
+  meChip.append(el("span", String(assigned), "filter-count"));
+
+  const panel = el("details", undefined, "people-filter");
+  const active = ["owner", "reviewer", "ticket", "decided-by"].filter((key) => current(key)).length;
+  append(panel, append(el("summary", undefined, "filter-chip"), icon("filter"), "Filters", active ? el("span", String(active), "filter-count") : null));
+  const body = el("div", undefined, "people-body");
+  for (const [key, field, label] of [["owner", "owner", "Owner"], ["reviewer", "reviewer", "Reviewer"], ["decided-by", "decider", "Decided by"], ["ticket", "ticket", "Ticket"]]) {
+    const select = el("select"); select.setAttribute("aria-label", label);
+    select.append(Object.assign(el("option", `Any ${label.toLowerCase()}`), { value: "" }));
+    for (const value of distinct(field)) select.append(Object.assign(el("option", value), { value }));
+    const value = current(key);
+    select.value = [...select.options].find((option) => option.value.toLowerCase() === value)?.value || "";
+    select.addEventListener("change", () => setQualifier(key, select.value));
+    body.append(append(el("label", undefined, "field compact"), label, select));
+  }
+  body.append(el("p", "Or type in search: reviewer:rohith is:accepted ticket:MIG-247 mode:gemini, or a run ID.", "hint"),
+    button("Clear search and filters", () => { $("run-search").value = ""; runFilter = "all"; renderRunLinks(); }, "link-button"));
+  panel.append(body);
+  panel.open = openPeople;
+  panel.addEventListener("toggle", () => { openPeople = panel.open; });
+  return [meChip, panel];
+}
+let openPeople = false;
+
 function renderRunLinks() {
   renderRunFilter();
-  const query = $("run-search").value.trim().toLowerCase();
-  const shown = runs.filter((run) => (!query || run.title.toLowerCase().includes(query)) && (runFilter === "all" || runStatus(run)[1] === runFilter));
+  $("run-filter").append(...renderPeopleFilters());
+  const raw = $("run-search").value.trim();
+  const query = parseQuery(raw);
+  const shown = runs.filter((run) => runMatches(run, query) && (runFilter === "all" || runStatus(run)[1] === runFilter));
   const filterName = RUN_FILTERS.find(([key]) => key === runFilter)[1].toLowerCase();
   $("runs").replaceChildren();
   if (!runs.length) $("runs").append(el("p", "No runs yet. Start a check to see it here.", "empty-history"));
-  else if (!shown.length) $("runs").append(el("p", query ? `No ${runFilter === "all" ? "" : `${filterName} `}runs named “${query}”.` : `No ${filterName} runs.`, "empty-history"));
+  else if (!shown.length) $("runs").append(el("p", raw ? `No ${runFilter === "all" ? "" : `${filterName} `}runs where ${describeQuery(query)}.` : `No ${filterName} runs.`, "empty-history"));
   for (const run of shown) {
     const [label, kind] = runStatus(run);
     const item = el("button", undefined, "run-link");
     item.type = "button";
     if (run.id === selected) item.setAttribute("aria-current", "true");
     item.addEventListener("click", () => selectRun(run.id));
-    append(item, el("span", undefined, `dot ${kind}`), el("strong", run.title), append(el("small"), `${label} · ${run.mode === "demo" ? "Prepared" : "Gemini"} · `, stamp(run.created)));
+    const who = run.reviewer ? ` · Review: ${run.reviewer}` : "";
+    append(item, el("span", undefined, `dot ${kind}`), append(el("strong"), run.title, " ", refTag(run)),
+      append(el("small"), `${label} · ${run.mode === "demo" ? "Prepared" : "Gemini"}${who} · `, stamp(run.created)));
     $("runs").append(item);
   }
+}
+
+/** The short run ID, shown like a commit hash. */
+function refTag(run) {
+  const ref = run.ref || run.id.slice(0, 7);
+  const tag = el("code", ref, "run-ref");
+  tag.title = `Run ID ${ref}. Search for it, or open /?run=${ref}`;
+  return tag;
 }
 
 async function renderOverview() {
@@ -591,7 +699,7 @@ function runCard(run) {
     el("strong", run.title, "card-title"),
     el("span", reason, `reason ${kind}`),
     tags,
-    append(el("span", undefined, "card-foot"), icon(run.mode === "demo" ? "code" : "sparkle"), detail?.result.routine.name || "routine", el("span", when(run.created), "faint")));
+    append(el("span", undefined, "card-foot"), icon(run.mode === "demo" ? "code" : "sparkle"), refTag(run), run.reviewer ? el("span", `Review: ${run.reviewer}`, "card-who") : null, el("span", when(run.created), "faint")));
 }
 
 function board(list) {
@@ -664,6 +772,8 @@ let insightRange = "all";
 let insightData = null;
 let auditAction = "all";
 let auditQuery = "";
+let auditPerson = "";
+let auditTicket = "";
 
 async function showInsights(tab = insightTab, focus = false) {
   leaveRun(); workspacePage("insights"); setNotice();
@@ -723,7 +833,20 @@ function dashboardView() {
     counterCard("plain", "Awaiting a decision", c.undecided.runs, `Median age: ${hoursText(c.undecided.median_hours)}`, "Runs with results that nobody has accepted or rejected yet"));
   return append(el("div", undefined, "stack"), cards,
     append(el("div", undefined, "insight-grid"), riskPanel(risk), parityPanel()),
-    readinessPanel(routines));
+    append(el("div", undefined, "insight-grid queue-grid"), readinessPanel(routines), queuePanel(insightData.reviewers || [])));
+}
+
+/** Undecided runs grouped by the person they are waiting for. */
+function queuePanel(reviewers) {
+  const rows = reviewers.map((item) => {
+    const who = item.reviewer ? button(item.reviewer, () => { setQualifier("reviewer", item.reviewer); showOverview(true); }, "link-button") : el("span", "Not assigned", "faint");
+    if (item.reviewer) who.title = `Show the runs waiting for ${item.reviewer}`;
+    const oldest = button(hoursText(item.oldest_hours), () => selectRun(item.ids[0], "decision"), "link-button");
+    oldest.title = "Open the oldest run in this queue";
+    return [who, String(item.runs), oldest];
+  });
+  return append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "Waiting for review"), el("span", "Undecided runs by reviewer", "hint")),
+    rows.length ? table(["Reviewer", "Runs", "Oldest"], rows, "queue-table") : el("p", "Nobody has a run waiting. Every finished run has a decision.", "muted"));
 }
 
 function svgNode(tag, attrs = {}, text) {
@@ -822,7 +945,7 @@ function readinessPanel(routines) {
   const READY = { ready: ["Ready to ship", "same"], review: ["Waiting for review", "wait"], blocked: ["Blocked", "differ"] };
   const rows = routines.map((item) => {
     const [label, kind] = READY[item.readiness];
-    const name = button(item.title, () => selectRun(item.latest), "link-button");
+    const name = append(el("span", undefined, "audit-run"), button(item.title, () => selectRun(item.latest), "link-button"), " ", refTag({ id: item.latest }));
     name.title = `Open the latest ${item.title} run`;
     return [name, chip(label, kind), `${item.same}/${item.tests}`, sparkline(item.trend),
       item.decision ? append(el("span"), `${item.decision.action === "accept" ? "Accepted" : "Rejected"} by ${item.decision.actor} `, stamp(item.decision.time)) : el("span", "No decision yet", "faint"),
@@ -832,34 +955,47 @@ function readinessPanel(routines) {
     table(["Routine", "Readiness", "Tests same", "Parity trend", "Last decision", "Runs"], rows, "readiness-table"));
 }
 
-const AUDIT_ACTIONS = { started: ["Started", "plain"], model: ["Gemini calls", "plain"], checked: ["Checked", "same"], edited: ["Edited", "wait"], accepted: ["Accepted", "same"], rejected: ["Rejected", "differ"], failed: ["Failed", "differ"] };
+const AUDIT_ACTIONS = { started: ["Started", "plain"], assigned: ["Assigned", "plain"], model: ["Gemini calls", "plain"], checked: ["Checked", "same"], edited: ["Edited", "wait"], accepted: ["Accepted", "same"], rejected: ["Rejected", "differ"], failed: ["Failed", "differ"] };
 
 function auditView() {
+  const lower = (value) => String(value || "").toLowerCase();
   const matches = (entry) => (auditAction === "all" || entry.action === auditAction)
-    && (!auditQuery || `${entry.title} ${entry.actor} ${entry.detail}`.toLowerCase().includes(auditQuery.toLowerCase()));
+    && (!auditPerson || [entry.actor, entry.owner, entry.reviewer].some((name) => lower(name) === lower(auditPerson)))
+    && (!auditTicket || lower(entry.ticket) === lower(auditTicket))
+    && (!auditQuery || lower(`${entry.title} ${entry.ref} ${entry.ticket} ${entry.actor} ${entry.owner} ${entry.reviewer} ${entry.detail}`).includes(lower(auditQuery).replace(/^#/, "")));
   const shown = insightData.audit.filter(matches);
   const search = el("input"); search.type = "search"; search.placeholder = "Filter by run, person or note"; search.value = auditQuery;
   search.setAttribute("aria-label", "Filter audit events");
   const chooser = el("select"); chooser.setAttribute("aria-label", "Action"); chooser.style.width = "auto";
   for (const [key, label] of [["all", "All actions"], ...Object.entries(AUDIT_ACTIONS).map(([k, [l]]) => [k, l])]) { const option = el("option", label); option.value = key; chooser.append(option); }
   chooser.value = auditAction;
+  const pick = (label, values, current, set) => {
+    const select = el("select"); select.setAttribute("aria-label", label); select.style.width = "auto";
+    select.append(Object.assign(el("option", `Any ${label.toLowerCase()}`), { value: "" }));
+    for (const value of values) select.append(Object.assign(el("option", value), { value }));
+    select.value = current; select.addEventListener("change", () => { set(select.value); draw(); });
+    return select;
+  };
+  const uniq = (values) => [...new Map(values.filter(Boolean).map((value) => [value.toLowerCase(), value])).values()].sort((a, b) => a.localeCompare(b));
+  const personPick = pick("Person", uniq(insightData.audit.flatMap((e) => [e.actor, e.owner, e.reviewer]).filter((name) => !["ProcParity", "Gemini", "Prepared translation"].includes(name))), auditPerson, (v) => { auditPerson = v; });
+  const ticketPick = pick("Ticket", uniq(insightData.audit.map((e) => e.ticket)), auditTicket, (v) => { auditTicket = v; });
   const body = el("div");
   const draw = () => {
     const rows = insightData.audit.filter(matches);
     const limited = rows.slice(0, 300);
     body.replaceChildren(el("p", `${plural(rows.length, "event")}${rows.length > limited.length ? `, showing the newest ${limited.length}` : ""}`, "hint"),
-      rows.length ? table(["Time", "Who", "Action", "Run", "Details"], limited.map((entry) => {
+      rows.length ? table(["Time", "Who", "Action", "Run", "Ticket", "Details"], limited.map((entry) => {
         const [label, kind] = AUDIT_ACTIONS[entry.action];
         const open = button(entry.title, () => selectRun(entry.run, entry.action === "edited" || entry.action === "accepted" || entry.action === "rejected" ? "decision" : undefined), "link-button");
-        return [stamp(entry.time), entry.actor, chip(label, kind), open, entry.detail || "—"];
+        return [stamp(entry.time), entry.actor, chip(label, kind), append(el("span", undefined, "audit-run"), open, " ", refTag({ id: entry.run, ref: entry.ref })), entry.ticket || "—", entry.detail || "—"];
       }), "audit-table") : el("p", "No events match. Clear the filter or pick All actions.", "muted"));
   };
   search.addEventListener("input", () => { auditQuery = search.value; draw(); });
   chooser.addEventListener("change", () => { auditAction = chooser.value; draw(); });
   const csv = button("Download CSV", () => {
     const quote = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-    const lines = [["time", "who", "action", "run", "run_id", "details"].join(",")]
-      .concat(insightData.audit.filter(matches).map((e) => [e.time, e.actor, e.action, e.title, e.run, e.detail].map(quote).join(",")));
+    const lines = [["time", "who", "action", "run", "run_ref", "run_id", "ticket", "owner", "reviewer", "details"].join(",")]
+      .concat(insightData.audit.filter(matches).map((e) => [e.time, e.actor, e.action, e.title, e.ref, e.run, e.ticket, e.owner, e.reviewer, e.detail].map(quote).join(",")));
     const link = el("a"); link.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
     link.download = `procparity-audit-${new Date().toISOString().slice(0, 10)}.csv`; link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -868,17 +1004,59 @@ function auditView() {
   return append(el("section", undefined, "panel"),
     append(el("div", undefined, "panel-head"), el("h2", "Audit log"), csv),
     el("p", "Who started, checked, edited, accepted or rejected each run, newest first. Decisions keep the reviewer's name and note.", "hint"),
-    append(el("div", undefined, "audit-tools"), append(el("label", undefined, "search"), icon("search"), search), chooser), body);
+    append(el("div", undefined, "audit-tools"), append(el("label", undefined, "search"), icon("search"), search), chooser, personPick, ticketPick), body);
 }
 
 /* ---------- run view ---------- */
+
+const runOwner = () => record.owner || record.result?.fixture?.release?.owner || "";
+
+/** Owner, ticket and assigned reviewer, with an inline reassign form. */
+function peopleLine() {
+  const line = el("div", undefined, "meta people");
+  const owner = runOwner(), ticket = record.ticket || record.result?.fixture?.release?.ticket;
+  const filterBy = (key, value) => { const link = button(value, () => { setQualifier(key, value); $("run-search").focus(); }, "link-button"); link.title = `Show every run where ${key} is ${value}`; return link; };
+  if (owner) line.append(append(el("span"), "Owner ", filterBy("owner", owner)));
+  if (ticket) line.append(append(el("span"), "Ticket ", filterBy("ticket", ticket)));
+  line.append(append(el("span"), "Reviewer ", record.reviewer ? filterBy("reviewer", record.reviewer) : el("b", "Anyone")));
+  const decided = record.result && summarize(record.result).decision;
+  if (!decided && record.state !== "failed") {
+    const open = button(record.reviewer ? "Reassign" : "Assign a reviewer", () => line.replaceChildren(assignForm()), "link-button");
+    line.append(open);
+  }
+  return line;
+}
+
+function assignForm(prefill = "") {
+  const name = el("input"); name.maxLength = 120; name.id = "assign-name"; name.placeholder = "Reviewer's name"; name.value = prefill;
+  name.setAttribute("aria-label", "Reviewer's name");
+  const form = append(el("form", undefined, "assign-form"), name,
+    button("Assign", undefined, "button primary"), button("Cancel", () => renderRun(), "button"));
+  form.querySelector(".primary").type = "submit";
+  form.addEventListener("submit", (event) => { event.preventDefault(); assignTo(name.value, name); });
+  setTimeout(() => name.focus(), 0);
+  return form;
+}
+
+async function assignTo(reviewer, field) {
+  if (!reviewer.trim()) { fixIt({ title: "Enter the reviewer's name", text: "Name the person who will accept or reject this run.", field, where: "Run header › Reviewer" }); return; }
+  try {
+    record = await api(`/api/runs/${record.id}/assign`, { method: "POST", body: JSON.stringify({ reviewer, actor: rememberedName() }) });
+    renderRun();
+    notify({ kind: "same", title: `Assigned to ${record.reviewer}`, text: "Only they can accept or reject this run now. The change is in the audit log." });
+    refreshList().catch(() => {});
+  } catch (error) {
+    fixIt({ title: "Could not assign the reviewer", text: /owner/i.test(error.message) ? `${error.message} The owner (${runOwner()}) can't approve their own change.` : error.message,
+      ...(field ? { field, where: "Run header › Reviewer" } : {}) });
+  }
+}
 
 function renderRun() {
   const container = $("run-view");
   const result = record.result;
   const stepName = STEPS.find(([key]) => key === view)?.[1];
   crumbs(["All runs", () => showOverview(true)], record.title, ...(result ? [stepName] : []));
-  document.title = `${record.title}${result ? ` · ${stepName}` : ""} · ${TITLE}`;
+  document.title = `${record.title} ${record.ref || record.id.slice(0, 7)}${result ? ` · ${stepName}` : ""} · ${TITLE}`;
   const s = result ? summarize(result) : null;
   const chips = el("div", undefined, "meta");
   if (s) { const [label, kind] = runStatus(record); chips.append(chip(label, kind)); }
@@ -887,11 +1065,18 @@ function renderRun() {
     append(el("span"), "Python ", el("b", record.mode === "demo" ? "Prepared translation" : `Gemini${result?.candidate?.model ? ` (${result.candidate.model})` : ""}`)),
     result ? append(el("span"), "Revision ", el("b", String(result.revision))) : null,
     append(el("span"), "Started ", append(el("b"), stamp(record.created))));
+  const idButton = button("", async () => {
+    try { await navigator.clipboard.writeText(record.ref || record.id.slice(0, 7)); notify({ kind: "same", title: "Run ID copied", text: "Paste it in search, or open /?run=<ID> to come back to this run." }); }
+    catch { notify({ kind: "differ", title: "Could not copy the run ID", text: `Your browser blocked clipboard access. The ID is ${record.ref}.`, where: "Run header" }); }
+  }, "run-ref-button");
+  idButton.append(refTag(record)); idButton.title = "Copy the run ID";
+  chips.prepend(idButton);
+  const people = peopleLine();
   const copyLink = button("Copy link", async () => {
     try { await navigator.clipboard.writeText(location.href); notify({ kind: "same", title: "Link copied", text: "Anyone on this server can open this run and step with it." }); }
     catch { notify({ kind: "differ", title: "Could not copy the link", text: "Your browser blocked clipboard access. Copy the address bar instead.", where: "Browser address bar" }); }
   }, "button", "copy");
-  const head = append(el("div", undefined, "run-head"), append(el("div"), el("h1", record.title), chips),
+  const head = append(el("div", undefined, "run-head"), append(el("div"), el("h1", record.title), chips, people),
     append(el("div", undefined, "run-actions"), copyLink, button("New check", () => showSetup(true), "button", "plus")));
   container.replaceChildren(head);
   setNotice(record.state === "failed" ? "" : (record.error || ""));
@@ -1522,6 +1707,9 @@ function decisionView(result, s) {
   }
 
   const reviewer = el("input"); reviewer.maxLength = 120; reviewer.id = "reviewer"; reviewer.autocomplete = "name";
+  reviewer.value = rememberedName();
+  const assigned = record.reviewer || "";
+  const isAssigned = () => !assigned || reviewer.value.trim().toLowerCase() === assigned.toLowerCase();
   const note = el("textarea"); note.rows = 2; note.maxLength = 1000; note.id = "decision-note";
   const editorName = el("input"); editorName.maxLength = 120; editorName.id = "editor-name"; editorName.autocomplete = "name";
   editorName.value = rememberedName();
@@ -1539,6 +1727,7 @@ function decisionView(result, s) {
     [s.unseen.length > 0, s.unseen.length ? `${plural(s.unseen.length, "test")} kept back until the end also ran` : "No tests were kept back until the end"],
     [checks.every((item) => item.checked), required.length ? `${plural(required.length, "warning")} below ${checks.every((item) => item.checked) ? "acknowledged" : "must be acknowledged"}` : "No warnings need acknowledging"],
     [reviewer.value.trim().length > 0, reviewer.value.trim() ? "Reviewer named" : "Enter your name as the reviewer"],
+    ...(assigned ? [[isAssigned(), isAssigned() ? `You are the assigned reviewer (${assigned})` : `Assigned to ${assigned}: only they can accept or reject`]] : []),
     ...(noteRequired ? [[note.value.trim().length > 0, note.value.trim() ? "Decision note written" : "Write a decision note for the change ticket"]] : []),
   ];
   const editing = (action) => action === "edit";
@@ -1568,8 +1757,14 @@ function decisionView(result, s) {
     blockerHead.replaceChildren(el("span", open ? `${plural(open, "blocker")} to act on before accepting` : "Nothing blocks accepting"),
       el("span", open ? "Blocks accept" : "Ready to accept", `pill ${open ? "differ" : "same"}`));
     accept.disabled = !list.every(([ok]) => ok);
-    reject.disabled = !reviewer.value.trim() || (noteRequired && !note.value.trim());
+    reject.disabled = !reviewer.value.trim() || !isAssigned() || (noteRequired && !note.value.trim());
+    handover.hidden = isAssigned();
   };
+  const handover = append(el("p", undefined, "handover"), icon("info"), el("span", `This run is assigned to ${assigned}. Enter their name if you are ${assigned}, or reassign it to yourself.`),
+    button("Reassign to me", () => {
+      if (!reviewer.value.trim()) { fixIt({ title: "Enter your name first", text: "The run is reassigned to the name in Your name.", field: reviewer, where: "Decision › Your name" }); return; }
+      rememberName(reviewer.value); assignTo(reviewer.value, reviewer);
+    }, "button"));
   for (const input of checks) input.addEventListener("change", update);
   reviewer.addEventListener("input", update);
   note.addEventListener("input", update);
@@ -1592,7 +1787,7 @@ function decisionView(result, s) {
     if (result.review_notes.length) decide.append(spaced(disclosure("Gemini's notes for the reviewer", ...result.review_notes.map((item) => el("p", item)))));
     if (result.review_notes_error) decide.append(spaced(el("p", result.review_notes_error, "hint")));
     decide.append(append(el("div", undefined, "decision-form"),
-      append(el("label", undefined, "field"), "Your name", reviewer),
+      append(el("label", undefined, "field"), "Your name", reviewer), handover,
       append(el("label", undefined, "field"), append(el("span"), "Note ", el("span", noteRequired ? "(required for Gemini runs, saved on the change ticket)" : "(optional, saved with the decision)", "hint")), note),
       append(el("div", undefined, "actions"), accept, reject)));
   }
@@ -1620,6 +1815,7 @@ function reviewFix(message, target, action) {
   const verb = action === "edit" ? "save the edit" : `record the ${action === "accept" ? "acceptance" : "rejection"}`;
   if (/enter your name/i.test(message)) return { title: `Add your name to ${verb}`, text: "Every review action is recorded with who took it.", field: target.name, where: target.nameWhere };
   if (/cannot review their own/i.test(message)) return { title: "Ask a different reviewer", text: `The owner${target.owner ? ` (${target.owner})` : ""} and whoever edited this revision cannot accept or reject it. Enter another reviewer's name.`, field: target.name, where: target.nameWhere };
+  if (/assigned to .* for review/i.test(message)) return { title: "Someone else is assigned", text: message, field: target.name, where: "Run header › Reviewer, or Decision › Your name" };
   if (/decision note/i.test(message)) return { title: "Write a decision note", text: "Gemini runs record why on the change ticket.", field: target.note, where: target.noteWhere };
   if (/acknowledge/i.test(message) && target.flags) return { title: "Tick the warnings first", text: "Each required warning needs a tick to show you read it.", field: target.flags, where: target.flagsWhere };
   if (/passing results on both sets/i.test(message)) return { title: "Some tests still differ", text: "Only a revision that matches on every test can be accepted. Fix the Python or reject it.", where: "Differences", actionLabel: "Open Differences", action: () => go("differences") };
@@ -1824,6 +2020,7 @@ function setupFix(message) {
   const rules = [
     [/test inputs|valid JSON/i, () => at("inputs", "3 Optional details › Add your own test inputs")],
     [/owner and change ticket/i, () => at($("owner").value.trim() ? "change-ticket" : "owner", "3 Optional details › Migration owner and Change ticket")],
+    [/reviewer/i, () => at("review-by", "3 Optional details › Reviewer")],
     [/require Gemini mode|Gemini configuration/i, () => at("mode-gemini", "2 Who writes the Python?")],
     [/Gemini password/i, () => at("gemini-password", "2 Who writes the Python? › Gemini password")],
     [/schema may define/i, () => at("schema", "1 Routine to migrate › Upload my own › Tables")],
@@ -1839,7 +2036,7 @@ $("create").addEventListener("submit", async (event) => {
   if (busy) return;
   busy = true; modeHelp(); setNotice();
   try {
-    const payload = { mode: mode(), mutations: $("mutations").checked, owner: $("owner").value, change_ticket: $("change-ticket").value };
+    const payload = { mode: mode(), mutations: $("mutations").checked, owner: $("owner").value, change_ticket: $("change-ticket").value, reviewer: $("review-by").value };
     const extra = $("inputs").value.trim();
     if (extra) {
       try { payload.tests = JSON.parse(extra); } catch { throw new Error("Your test inputs are not valid JSON. Check brackets and quotes."); }
@@ -1855,6 +2052,15 @@ $("create").addEventListener("submit", async (event) => {
     if (payload.mode === "gemini" && (!payload.owner.trim() || !payload.change_ticket.trim())) {
       fixIt({ title: "Add the migration owner and change ticket", text: "Gemini runs are recorded against a change ticket.",
         field: payload.owner.trim() ? $("change-ticket") : $("owner"), where: "New check › 3 Optional details › Migration owner and Change ticket" });
+      return;
+    }
+    if (payload.mode === "gemini" && !payload.reviewer.trim()) {
+      fixIt({ title: "Name the reviewer", text: "Gemini runs need someone other than the owner to accept or reject them.",
+        field: $("review-by"), where: "New check › 3 Optional details › Reviewer" });
+      return;
+    }
+    if (payload.reviewer.trim() && payload.reviewer.trim().toLowerCase() === payload.owner.trim().toLowerCase()) {
+      fixIt({ title: "Pick a different reviewer", text: "The migration owner can't approve their own change.", field: $("review-by"), where: "New check › 3 Optional details › Reviewer" });
       return;
     }
     const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload), headers: geminiHeaders(payload.mode) });
@@ -1896,10 +2102,14 @@ async function initialize() {
 // Show whatever the address bar names, without adding a history entry.
 async function openFromUrl() {
   const params = new URLSearchParams(location.search);
-  const run = params.get("run");
+  let run = (params.get("run") || "").toLowerCase();
+  if (/^[0-9a-f]{7,31}$/.test(run)) {  // a short run ID, like a commit hash
+    run = runs.find((item) => item.id.startsWith(run))?.id || await api(`/api/runs/${run}`).then((found) => found.id, () => "");
+    if (!run) { showOverview(); notify({ kind: "differ", title: "No run has that ID", text: `Check the ID in the address, or search for the run by name.`, where: "Your runs › Find a run", actionLabel: "Search runs", action: () => $("run-search").focus() }); return; }
+  }
   if (run && /^[0-9a-f]{32}$/.test(run)) {
     if (run === selected && record?.result) go(stepFrom(params.get("view")) || "code");
-    else await selectRun(run);
+    else await selectRun(run, stepFrom(params.get("view")) || undefined);
   } else if (params.get("page") === "insights") {
     await showInsights(params.get("tab") === "audit" ? "audit" : "dashboard");
   } else if (params.get("new")) {

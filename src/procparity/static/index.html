@@ -36,7 +36,7 @@
 
     <aside class="context" aria-label="Your runs">
       <div class="context-head" id="context-head" title="Drag to the left or right edge to move this panel"><h2><span class="grip" aria-hidden="true"></span>Your runs</h2><div class="context-tools"><button id="dock-runs" class="icon-button dock-button" type="button" aria-label="Move Your runs to the right side"></button><button id="new" class="icon-button" type="button" aria-label="New check" title="New check" data-icon="plus"></button></div></div>
-      <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by name" aria-keyshortcuts="/"><kbd class="search-key" title="Press / to search">/</kbd></label>
+      <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run, person or ID" aria-label="Find a run by name, person, ticket or ID" aria-keyshortcuts="/"><kbd class="search-key" title="Press / to search">/</kbd></label>
       <div id="run-filter" class="run-filter" role="group" aria-label="Show runs by status"></div>
       <nav id="runs" aria-label="Runs"></nav>
     </aside>
@@ -97,11 +97,12 @@
           </fieldset>
 
           <fieldset class="setup-step">
-            <legend><span class="step-no" aria-hidden="true">3</span>Optional details <span class="hint">(owner and ticket are required for Gemini)</span></legend>
+            <legend><span class="step-no" aria-hidden="true">3</span>Optional details <span class="hint">(owner, ticket and reviewer are required for Gemini)</span></legend>
             <div class="extras">
               <div class="extras-row">
                 <label class="field">Migration owner <input id="owner" maxlength="120" placeholder="For example: Priya Shah"></label>
                 <label class="field">Change ticket <input id="change-ticket" maxlength="80" placeholder="For example: MIG-247"></label>
+                <label class="field">Reviewer <input id="review-by" maxlength="120" autocomplete="off" placeholder="For example: Rohith Rajha"></label>
               </div>
               <label class="check"><input id="mutations" type="checkbox" checked><span>Check the tests can catch bugs<span class="hint">Plants small bugs in the Python and counts how many the tests catch. Adds a little time.</span></span></label>
               <details><summary>Add your own test inputs</summary>

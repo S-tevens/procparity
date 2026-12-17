@@ -1,10 +1,12 @@
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from .config import RUN_DB
+
+REF = 7  # characters of the run id shown as its ref, like a short commit hash
 
 
 class Conflict(ValueError):
@@ -40,36 +42,75 @@ class Store:
                     stage TEXT NOT NULL, error TEXT, result TEXT, events TEXT NOT NULL DEFAULT '[]'
                 )
             """)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+            for name, kind in (("owner", "TEXT"), ("ticket", "TEXT"), ("reviewer", "TEXT"),
+                               ("assignments", "TEXT NOT NULL DEFAULT '[]'")):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
+            conn.execute("""
+                UPDATE runs SET owner = COALESCE(owner, json_extract(result, '$.fixture.release.owner')),
+                    ticket = COALESCE(ticket, json_extract(result, '$.fixture.release.ticket'))
+                WHERE result IS NOT NULL AND (owner IS NULL OR ticket IS NULL)
+            """)
             conn.execute("""
                 UPDATE runs SET state = CASE WHEN result IS NULL THEN 'failed' ELSE 'complete' END,
                     stage = 'Interrupted', error = 'The server stopped before the operation completed.'
                 WHERE state IN ('queued', 'running', 'editing')
             """)
 
-    def create(self, title, mode):
-        run_id = uuid4().hex
+    def create(self, title, mode, owner="", ticket="", reviewer=""):
         now = timestamp()
         with self.connect() as conn:
+            while True:  # the 7-character ref is what people read, so keep it unique
+                run_id = uuid4().hex
+                if not conn.execute("SELECT 1 FROM runs WHERE substr(id,1,?)=?", (REF, run_id[:REF])).fetchone():
+                    break
+            assignments = [{"reviewer": reviewer, "by": owner or "ProcParity", "time": now}] if reviewer else []
             conn.execute(
-                "INSERT INTO runs (id,title,mode,created,updated,state,stage) VALUES (?,?,?,?,?,'queued','Queued')",
-                (run_id, title, mode, now, now),
+                "INSERT INTO runs (id,title,mode,created,updated,state,stage,owner,ticket,reviewer,assignments) "
+                "VALUES (?,?,?,?,?,'queued','Queued',?,?,?,?)",
+                (run_id, title, mode, now, now, owner or None, ticket or None, reviewer or None, json.dumps(assignments)),
             )
         return run_id
 
+    def resolve(self, run_id, conn=None):
+        """Accept the full id or a unique prefix of at least 7 characters (the ref)."""
+        run_id = (run_id or "").strip().lstrip("#").lower()
+        if len(run_id) == 32:
+            return run_id
+        if len(run_id) < REF or any(c not in "0123456789abcdef" for c in run_id):
+            raise KeyError(run_id)
+        with (nullcontext(conn) if conn else self.connect()) as db:
+            rows = db.execute("SELECT id FROM runs WHERE id LIKE ? || '%' LIMIT 2", (run_id,)).fetchall()
+        if len(rows) != 1:
+            raise KeyError(run_id)
+        return rows[0]["id"]
+
     def list(self):
+        from .insights import summarize
         with self.connect() as conn:
-            return [dict(row) for row in conn.execute(
-                "SELECT id,title,mode,created,updated,state,stage,error FROM runs ORDER BY created DESC LIMIT 100"
-            )]
+            records = [dict(row) for row in conn.execute("SELECT * FROM runs ORDER BY created DESC LIMIT 100")]
+        rows = []
+        for record in records:
+            record["result"] = json.loads(record["result"]) if record["result"] else None
+            record["events"] = []
+            summary = summarize(record)
+            rows.append({key: record[key] for key in ("id", "title", "mode", "created", "updated", "state", "stage", "error")} | {
+                "ref": record["id"][:REF], "owner": summary["owner"], "ticket": summary["ticket"], "reviewer": record["reviewer"],
+                "decision": summary["decision"], "status": summary["status"], "same": summary["same"], "tests": summary["tests"],
+            })
+        return rows
 
     def get(self, run_id, evidence=False):
         """evidence=True keeps the typed characterization that exports replay."""
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+            row = conn.execute("SELECT * FROM runs WHERE id=?", (self.resolve(run_id, conn),)).fetchone()
         if row is None:
             raise KeyError(run_id)
         record = dict(row)
+        record["ref"] = record["id"][:REF]
         record["events"] = json.loads(record["events"])
+        record["assignments"] = json.loads(record["assignments"] or "[]")
         result = json.loads(record["result"]) if record["result"] else None
         if result and not evidence:
             result.pop("characterization", None)
@@ -103,10 +144,28 @@ class Store:
                     stage='Operation failed', updated=?, error=? WHERE id=?
             """, (timestamp(), message, run_id))
 
+    def assign(self, run_id, reviewer, actor=""):
+        reviewer, actor = reviewer.strip(), actor.strip()
+        if not reviewer:
+            raise Conflict("Enter the reviewer's name.")
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM runs WHERE id=?", (self.resolve(run_id, conn),)).fetchone()
+            if row is None:
+                raise KeyError(run_id)
+            owner = row["owner"] or ""
+            if owner and reviewer.casefold() == owner.casefold():
+                raise Conflict("Pick a reviewer other than the migration owner.")
+            history = json.loads(row["assignments"] or "[]")
+            history.append({"reviewer": reviewer, "by": actor or "Reviewer", "time": timestamp()})
+            conn.execute("UPDATE runs SET reviewer=?, assignments=?, updated=? WHERE id=?",
+                         (reviewer, json.dumps(history), timestamp(), row["id"]))
+        return self.get(row["id"])
+
     def review(self, run_id, version, action, acknowledgments, note, actor=""):
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+            row = conn.execute("SELECT * FROM runs WHERE id=?", (self.resolve(run_id, conn),)).fetchone()
             if row is None:
                 raise KeyError(run_id)
             if row["state"] != "complete":
@@ -125,11 +184,14 @@ class Store:
                                if item["action"] == "edit" and item["revision"] == version)
                 if action in ("accept", "reject") and actor.casefold() in authors:
                     raise Conflict("The migration owner or editor cannot review their own change.")
+                assigned = row["reviewer"]
+                if action in ("accept", "reject") and assigned and actor.casefold() != assigned.casefold():
+                    raise Conflict(f"This run is assigned to {assigned} for review. Ask them, or reassign it.")
                 if action in ("accept", "reject") and result["mode"] == "gemini" and not note.strip():
                     raise Conflict("Record a decision note for the change ticket.")
             if action == "edit":
                 conn.execute("UPDATE runs SET state='editing', stage='Queued for verification', updated=?, error=NULL WHERE id=?",
-                             (timestamp(), run_id))
+                             (timestamp(), row["id"]))
                 return result
             required = {item["id"] for item in result["flags"] if item["required"]}
             if action == "accept":
@@ -144,5 +206,5 @@ class Store:
                 "acknowledgments": sorted(set(acknowledgments)),
             })
             conn.execute("UPDATE runs SET result=?, updated=? WHERE id=?",
-                         (json.dumps(result, allow_nan=False), timestamp(), run_id))
+                         (json.dumps(result, allow_nan=False), timestamp(), row["id"]))
             return result
