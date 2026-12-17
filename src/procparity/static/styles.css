@@ -86,6 +86,21 @@ svg.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: no
 .search { position: relative; }
 .search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); }
 .search input { padding-left: 32px !important; }
+.search-key { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); min-width: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--muted); font: 500 11px/16px ui-monospace, monospace; text-align: center; pointer-events: none; }
+.search input:focus ~ .search-key, .search input:not(:placeholder-shown) ~ .search-key { display: none; }
+.run-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.filter-chip:hover:not(:disabled) { color: var(--text); border-color: var(--line-2); }
+.filter-chip[aria-pressed=true] { background: var(--raised); color: var(--text); border-color: var(--line-2); }
+.filter-chip:disabled { opacity: .45; cursor: default; }
+.filter-count { font-variant-numeric: tabular-nums; color: var(--faint); }
+.filter-chip[aria-pressed=true] .filter-count { color: var(--muted); }
+.filter-chip.same[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--same); }
+.filter-chip.differ[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--differ); }
+.filter-chip.wait[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--wait); }
+.run-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+time[title] { cursor: help; text-decoration: underline dotted transparent; }
+time[title]:hover { text-decoration-color: currentColor; }
 #runs { display: grid; gap: 2px; overflow-y: auto; }
 .run-link {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; width: 100%;

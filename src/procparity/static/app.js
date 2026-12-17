@@ -69,6 +69,8 @@ let compareKey = "";
 let onlyChanges = true;
 let runs = [];
 let page = "overview";
+let runFilter = "all";
+let restoring = false;
 const runDetails = new Map();
 const lastState = new Map();
 
@@ -134,6 +136,16 @@ function when(iso) {
   if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
   if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+// Relative time with the exact time on hover, kept fresh by the minute tick below.
+function stamp(iso) {
+  const node = el("time", when(iso));
+  if (!iso) return node;
+  node.dateTime = iso;
+  node.dataset.rel = "";
+  node.title = new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return node;
 }
 
 function table(headings, rows, className = "") {
@@ -428,12 +440,22 @@ function workspacePage(next) {
   }
 }
 
+const TITLE = "ProcParity";
+function stepFrom(value) { return value === "impact" ? "differences" : STEPS.some(([key]) => key === value) ? value : undefined; }
+
+// Push a history entry so Back and Forward move between pages, runs and steps.
+function route(url) {
+  if (restoring || location.pathname + location.search === url) return;
+  history.pushState(null, "", url);
+}
+
 function leaveRun() { clearTimeout(pollTimer); version++; selected = null; record = null; }
 
 function showOverview(focus = false) {
   leaveRun(); workspacePage("overview"); setNotice();
   crumbs("All runs");
-  history.replaceState(null, "", "/");
+  document.title = `All runs · ${TITLE}`;
+  route("/");
   if (focus) $("main").focus();
   refreshList().catch((error) => setNotice(error.message));
 }
@@ -441,7 +463,8 @@ function showOverview(focus = false) {
 function showSetup(focus = false) {
   leaveRun(); workspacePage("setup"); setNotice();
   crumbs(["All runs", () => showOverview(true)], "New check");
-  history.replaceState(null, "", "/?new=1");
+  document.title = `New check · ${TITLE}`;
+  route(location.search.startsWith("?new=") ? location.pathname + location.search : "/?new=1");
   if (focus) $("main").focus();
   refreshList().catch((error) => setNotice(error.message));
 }
@@ -453,19 +476,42 @@ async function refreshList() {
   if (page === "overview") renderOverview();
 }
 
+const RUN_FILTERS = [
+  ["all", "All", "Every run"],
+  ["same", "Matches", "Python matched the SQL, or the change was accepted"],
+  ["differ", "Problems", "Differences, failed runs and rejected changes"],
+  ["wait", "Running", "Runs still in progress"],
+];
+
+function renderRunFilter() {
+  const counts = { all: runs.length, same: 0, differ: 0, wait: 0 };
+  for (const run of runs) { const kind = runStatus(run)[1]; if (kind in counts) counts[kind] += 1; }
+  if (runFilter !== "all" && !counts[runFilter]) runFilter = "all";
+  $("run-filter").replaceChildren(...RUN_FILTERS.map(([key, label, hint]) => {
+    const item = button(label, () => { runFilter = key; renderRunLinks(); }, `filter-chip ${key}`);
+    item.title = hint;
+    item.setAttribute("aria-pressed", String(runFilter === key));
+    item.append(el("span", String(counts[key]), "filter-count"));
+    if (key !== "all" && !counts[key]) item.disabled = true;
+    return item;
+  }));
+}
+
 function renderRunLinks() {
+  renderRunFilter();
   const query = $("run-search").value.trim().toLowerCase();
-  const shown = runs.filter((run) => !query || run.title.toLowerCase().includes(query));
+  const shown = runs.filter((run) => (!query || run.title.toLowerCase().includes(query)) && (runFilter === "all" || runStatus(run)[1] === runFilter));
+  const filterName = RUN_FILTERS.find(([key]) => key === runFilter)[1].toLowerCase();
   $("runs").replaceChildren();
   if (!runs.length) $("runs").append(el("p", "No runs yet. Start a check to see it here.", "empty-history"));
-  else if (!shown.length) $("runs").append(el("p", `No runs named “${query}”.`, "empty-history"));
+  else if (!shown.length) $("runs").append(el("p", query ? `No ${runFilter === "all" ? "" : `${filterName} `}runs named “${query}”.` : `No ${filterName} runs.`, "empty-history"));
   for (const run of shown) {
     const [label, kind] = runStatus(run);
     const item = el("button", undefined, "run-link");
     item.type = "button";
     if (run.id === selected) item.setAttribute("aria-current", "true");
     item.addEventListener("click", () => selectRun(run.id));
-    append(item, el("span", undefined, `dot ${kind}`), el("strong", run.title), el("small", `${label} · ${run.mode === "demo" ? "Prepared" : "Gemini"} · ${when(run.created)}`));
+    append(item, el("span", undefined, `dot ${kind}`), el("strong", run.title), append(el("small"), `${label} · ${run.mode === "demo" ? "Prepared" : "Gemini"} · `, stamp(run.created)));
     $("runs").append(item);
   }
 }
@@ -559,11 +605,12 @@ async function selectRun(id, initialView) {
   clearTimeout(pollTimer);
   const token = ++version;
   selected = id; record = null;
-  view = initialView || (new URLSearchParams(location.search).get("view") === "impact" ? "differences" : "code");
+  const params = new URLSearchParams(location.search);
+  view = initialView || (params.get("run") === id && stepFrom(params.get("view"))) || "code";
   caseFilter = "all"; diffSource = ""; diffCase = ""; targetCase = ""; mapPick = -1; compareKey = "";
   setNotice();
   workspacePage("run-view");
-  history.replaceState(null, "", `/?run=${id}`);
+  route(`/?run=${id}${view === "code" ? "" : `&view=${view}`}`);
   renderRunLinks();
   $("run-view").replaceChildren(el("p", "Loading run…", "muted"));
   await refreshRun(id, token);
@@ -599,6 +646,7 @@ function announce(run) {
 
 function go(next, focusSelector) {
   view = next;
+  if (selected) route(`/?run=${selected}${next === "code" ? "" : `&view=${next}`}`);
   renderRun();
   const target = focusSelector ? $("run-view").querySelector(focusSelector) : $("run-view").querySelector(".steps [aria-current=step]");
   target?.focus();
@@ -611,6 +659,7 @@ function renderRun() {
   const result = record.result;
   const stepName = STEPS.find(([key]) => key === view)?.[1];
   crumbs(["All runs", () => showOverview(true)], record.title, ...(result ? [stepName] : []));
+  document.title = `${record.title}${result ? ` · ${stepName}` : ""} · ${TITLE}`;
   const s = result ? summarize(result) : null;
   const chips = el("div", undefined, "meta");
   if (s) { const [label, kind] = runStatus(record); chips.append(chip(label, kind)); }
@@ -618,9 +667,13 @@ function renderRun() {
   append(chips,
     append(el("span"), "Python ", el("b", record.mode === "demo" ? "Prepared translation" : `Gemini${result?.candidate?.model ? ` (${result.candidate.model})` : ""}`)),
     result ? append(el("span"), "Revision ", el("b", String(result.revision))) : null,
-    append(el("span"), "Started ", el("b", when(record.created))));
+    append(el("span"), "Started ", append(el("b"), stamp(record.created))));
+  const copyLink = button("Copy link", async () => {
+    try { await navigator.clipboard.writeText(location.href); notify({ kind: "same", title: "Link copied", text: "Anyone on this server can open this run and step with it." }); }
+    catch { notify({ kind: "differ", title: "Could not copy the link", text: "Your browser blocked clipboard access. Copy the address bar instead.", where: "Browser address bar" }); }
+  }, "button", "copy");
   const head = append(el("div", undefined, "run-head"), append(el("div"), el("h1", record.title), chips),
-    button("New check", () => showSetup(true), "button", "plus"));
+    append(el("div", undefined, "run-actions"), copyLink, button("New check", () => showSetup(true), "button", "plus")));
   container.replaceChildren(head);
   setNotice(record.state === "failed" ? "" : (record.error || ""));
 
@@ -1435,13 +1488,47 @@ async function initialize() {
   }
   try { $("gemini-password").value = sessionStorage.getItem(PASSWORD_KEY) || ""; } catch { /* private mode */ }
   modeHelp();
+  restoring = true;
+  try { await openFromUrl(); } finally { restoring = false; }
+}
+
+// Show whatever the address bar names, without adding a history entry.
+async function openFromUrl() {
   const params = new URLSearchParams(location.search);
   const run = params.get("run");
-  if (run && /^[0-9a-f]{32}$/.test(run)) await selectRun(run);
-  else if (params.get("new")) {
+  if (run && /^[0-9a-f]{32}$/.test(run)) {
+    if (run === selected && record?.result) go(stepFrom(params.get("view")) || "code");
+    else await selectRun(run);
+  } else if (params.get("new")) {
     showSetup();
     if (params.get("new") === "gemini" && config.gemini_available) { $("mode-gemini").checked = true; modeHelp(); }
   } else showOverview();
 }
+
+window.addEventListener("popstate", () => {
+  restoring = true;
+  openFromUrl().catch((error) => setNotice(error.message)).finally(() => { restoring = false; });
+});
+
+setInterval(() => { for (const node of document.querySelectorAll("time[data-rel]")) node.textContent = when(node.dateTime); }, 60000);
+
+const SHORTCUTS = "/ find a run · n new check · [ and ] previous or next step · Esc clear the search";
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  const search = $("run-search");
+  if (event.key === "Escape" && event.target === search) {
+    if (search.value) { search.value = ""; renderRunLinks(); } else search.blur();
+    return;
+  }
+  if (event.target.closest?.("input, textarea, select, [contenteditable=true]")) return;
+  if (event.key === "/") { event.preventDefault(); search.focus(); search.select(); }
+  else if (event.key === "n") { event.preventDefault(); showSetup(true); }
+  else if (event.key === "?") notify({ kind: "info", title: "Keyboard shortcuts", text: SHORTCUTS });
+  else if ((event.key === "[" || event.key === "]") && page === "run-view" && record?.result) {
+    const index = STEPS.findIndex(([key]) => key === view);
+    const next = STEPS[(index + (event.key === "]" ? 1 : STEPS.length - 1)) % STEPS.length][0];
+    go(next);
+  }
+});
 
 initialize().catch((error) => setNotice(`Could not reach the ProcParity server: ${error.message}`));

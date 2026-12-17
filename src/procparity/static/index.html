@@ -31,7 +31,8 @@
 
     <aside class="context" aria-label="Your runs">
       <div class="context-head"><h2>Your runs</h2><button id="new" class="icon-button" type="button" aria-label="New check" title="New check" data-icon="plus"></button></div>
-      <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by name"></label>
+      <label class="search"><span data-icon="search"></span><input id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by name" aria-keyshortcuts="/"><kbd class="search-key" title="Press / to search">/</kbd></label>
+      <div id="run-filter" class="run-filter" role="group" aria-label="Show runs by status"></div>
       <nav id="runs" aria-label="Runs"></nav>
     </aside>
 
