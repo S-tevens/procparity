@@ -1,4 +1,7 @@
+import io
 import logging
+import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +13,8 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from .insights import insights
+from .insights import insights, summarize
+from . import repos as repo_tools
 from . import access
 from .contracts import TestInput
 from .database import FixtureError, lock_shared_databases, validate_sources
@@ -45,6 +49,19 @@ class CreateBatch(BaseModel):
     mode: Literal["demo", "gemini"] = "demo"
     sample_ids: list[str] = Field(default_factory=list, max_length=40)
     mutations: bool = True
+    owner: str = Field(default="", max_length=120)
+    change_ticket: str = Field(default="", max_length=80)
+    reviewer: str = Field(default="", max_length=120)
+
+
+class ImportRepo(BaseModel):
+    url: str = Field(min_length=1, max_length=300)
+
+
+class RepoRuns(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=60)
+    mode: Literal["demo", "gemini"] = "demo"
+    mutations: bool = False
     owner: str = Field(default="", max_length=120)
     change_ticket: str = Field(default="", max_length=80)
     reviewer: str = Field(default="", max_length=120)
@@ -263,6 +280,146 @@ def create_app(store=None):
             raise HTTPException(404, "Run not found") from None
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from None
+
+    # ---------- repositories ----------
+    imports = {}
+
+    def repo_or_404(repo_id):
+        try:
+            return store.get_repo(repo_id)
+        except KeyError:
+            raise HTTPException(404, "Repository not found. Import it again from Repositories.") from None
+
+    def repo_rows(repo, evidence=False):
+        latest = store.repo_runs(repo["id"], evidence=evidence)
+        rows = []
+        for routine in repo["scan"]["routines"]:
+            run = latest.get(routine["key"])
+            row = {k: v for k, v in routine.items() if k != "source"} | {"run": None, "run_ref": None, "status": "not started",
+                                                                           "decision": None, "same": None, "tests": None, "unseen": None, "unseen_same": None}
+            if routine["readiness"] == "blocked" and not run:
+                row["status"] = "blocked"
+            if run:
+                summary = summarize(run)
+                row.update(run=run["id"], run_ref=run["ref"], status=summary["status"], decision=summary["decision"],
+                           same=summary["same"], tests=summary["tests"], unseen=summary["unseen"], unseen_same=summary["unseen_same"])
+                row["_result"] = run["result"]
+            row["why"] = {"blocked": routine["reason"], "not started": "Not migrated yet.", "running": "Still running.",
+                          "failed": "The run failed.", "differs": "The Python still differs from the SQL on some tests.",
+                          "undecided": "Matches the SQL but nobody has accepted it yet.", "rejected": "A reviewer rejected it.",
+                          "accepted": ""}.get(row["status"], "")
+            rows.append(row)
+        return rows
+
+    def repo_view(repo):
+        rows = repo_rows(repo)
+        counts = {}
+        for row in rows:
+            counts[row["status"]] = counts.get(row["status"], 0) + 1
+        return {key: repo[key] for key in ("id", "ref", "url", "owner", "name", "branch", "sha", "created")} | {
+            "routines": [{k: v for k, v in row.items() if k != "_result"} for row in rows], "counts": counts,
+            "skipped": repo["scan"]["skipped"], "tables": repo["scan"]["tables"], "files": repo["scan"]["files"],
+            "branch_name": repo_tools.branch_name(repo), "commands": repo_tools.commands(repo)}
+
+    def accepted_changes(repo):
+        rows = repo_rows(repo, evidence=True)
+        accepted = [(row, row["_result"]) for row in rows if row["status"] == "accepted" and row.get("_result")]
+        return rows, repo_tools.changes(accepted)
+
+    @app.post("/api/repos", status_code=201)
+    def import_repo(payload: ImportRepo, request: Request):
+        try:
+            target = repo_tools.parse(payload.url)
+        except repo_tools.RepoError as exc:
+            raise HTTPException(422, str(exc)) from None
+        client, now = access.client_id(request), time.monotonic()
+        recent = [stamp for stamp in imports.get(client, []) if now - stamp < 60]
+        if len(recent) >= 5:
+            raise HTTPException(429, "Five imports a minute is the limit. Wait a minute and try again.")
+        imports[client] = recent + [now]
+        try:
+            sha, files = repo_tools.sql_files(repo_tools.download(target))
+            if not files:
+                raise repo_tools.RepoError("This repository has no .sql files. ProcParity looks for PostgreSQL routines in .sql, .psql and .pgsql files.")
+            scanned = repo_tools.scan(files)
+        except repo_tools.RepoError as exc:
+            raise HTTPException(422, str(exc)) from None
+        repo_id = store.add_repo(target.url, target.owner, target.name, target.ref, sha, scanned)
+        return repo_view(store.get_repo(repo_id))
+
+    @app.get("/api/repos")
+    def list_repos():
+        return store.list_repos()
+
+    @app.get("/api/repos/{repo_id}")
+    def read_repo(repo_id: str):
+        return repo_view(repo_or_404(repo_id))
+
+    @app.post("/api/repos/{repo_id}/runs", status_code=202)
+    def migrate_repo(repo_id: str, payload: RepoRuns, request: Request):
+        repo = repo_or_404(repo_id)
+        routines = {routine["key"]: routine for routine in repo["scan"]["routines"]}
+        unknown = [key for key in payload.keys if key not in routines]
+        if unknown:
+            raise HTTPException(404, f"No routine {unknown[0]} in this repository. Scan it again.")
+        chosen = [routines[key] for key in dict.fromkeys(payload.keys)]
+        blocked = [routine for routine in chosen if routine["readiness"] == "blocked"]
+        if blocked:
+            raise HTTPException(422, f"{blocked[0]['name']} can't run yet: {blocked[0]['reason']}")
+        if payload.mode == "demo":
+            unprepared = [routine["name"] for routine in chosen if not routine.get("sample")]
+            if unprepared:
+                raise HTTPException(422, f"Prepared translations exist only for the built-in samples. Use Gemini mode for {', '.join(unprepared[:3])}.")
+        started = []
+        for routine in chosen:
+            common = dict(mode=payload.mode, mutations=payload.mutations, owner=payload.owner,
+                          change_ticket=payload.change_ticket, reviewer=payload.reviewer)
+            if payload.mode == "demo":
+                created = start(CreateRun(sample_id=routine["sample"], **common), request)
+            else:
+                item = repo_tools.fixture_for(routine, repo["scan"]["model"])
+                created = start(CreateRun(title=item["name"], source=item["source"], schema_sql=item["schema"],
+                                          seed=item["seed"], **common), request)
+            store.tag(created["id"], repo["id"], routine["key"])
+            started.append(created["id"])
+        return {"runs": started, "repo": repo_view(store.get_repo(repo["id"]))}
+
+    @app.get("/api/repos/{repo_id}/changes")
+    def repo_changes(repo_id: str):
+        repo = repo_or_404(repo_id)
+        rows, files = accepted_changes(repo)
+        return {"files": files, "pr": repo_tools.pr_body(repo, rows), "patch_bytes": len(repo_tools.patch(files).encode()) if files else 0}
+
+    def download_name(repo, suffix):
+        return {"Content-Disposition": f'attachment; filename="procparity-{repo["name"]}{suffix}"'}
+
+    @app.get("/api/repos/{repo_id}/patch")
+    def repo_patch(repo_id: str):
+        repo = repo_or_404(repo_id)
+        _, files = accepted_changes(repo)
+        if not files:
+            raise HTTPException(409, "Accept at least one routine from this repository to build the patch.")
+        return Response(repo_tools.patch(files), media_type="text/x-diff", headers={"Content-Disposition": 'attachment; filename="procparity.patch"'})
+
+    @app.get("/api/repos/{repo_id}/pr.md")
+    def repo_pr(repo_id: str):
+        repo = repo_or_404(repo_id)
+        rows, _ = accepted_changes(repo)
+        return Response(repo_tools.pr_body(repo, rows), media_type="text/markdown", headers={"Content-Disposition": 'attachment; filename="procparity-pr.md"'})
+
+    @app.get("/api/repos/{repo_id}/changes.zip")
+    def repo_zip(repo_id: str):
+        repo = repo_or_404(repo_id)
+        rows, files = accepted_changes(repo)
+        if not files:
+            raise HTTPException(409, "Accept at least one routine from this repository to download its files.")
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, content in files.items():
+                archive.writestr(path, content)
+            archive.writestr("procparity.patch", repo_tools.patch(files))
+            archive.writestr("procparity-pr.md", repo_tools.pr_body(repo, rows))
+        return Response(output.getvalue(), media_type="application/zip", headers=download_name(repo, ".zip"))
 
     @app.get("/api/runs/{run_id}/export")
     def export(run_id: str, format: Literal["md", "pdf"] = Query(default="md")):

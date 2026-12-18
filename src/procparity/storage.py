@@ -42,9 +42,15 @@ class Store:
                     stage TEXT NOT NULL, error TEXT, result TEXT, events TEXT NOT NULL DEFAULT '[]'
                 )
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS repos (
+                    id TEXT PRIMARY KEY, url TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL,
+                    branch TEXT, sha TEXT, created TEXT NOT NULL, scan TEXT NOT NULL
+                )
+            """)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
             for name, kind in (("owner", "TEXT"), ("ticket", "TEXT"), ("reviewer", "TEXT"),
-                               ("assignments", "TEXT NOT NULL DEFAULT '[]'")):
+                               ("assignments", "TEXT NOT NULL DEFAULT '[]'"), ("repo_id", "TEXT"), ("repo_key", "TEXT")):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
             conn.execute("""
@@ -73,6 +79,57 @@ class Store:
             )
         return run_id
 
+    def tag(self, run_id, repo_id, key):
+        with self.connect() as conn:
+            conn.execute("UPDATE runs SET repo_id=?, repo_key=? WHERE id=?", (repo_id, key, run_id))
+
+    # ---------- repositories ----------
+
+    def add_repo(self, url, owner, name, branch, sha, scan):
+        now = timestamp()
+        with self.connect() as conn:
+            if sha:  # the same commit scans the same way, so reuse it and keep its runs together
+                found = conn.execute("SELECT id FROM repos WHERE url=? AND sha=? AND COALESCE(branch,'')=?",
+                                     (url, sha, branch or "")).fetchone()
+                if found:
+                    conn.execute("UPDATE repos SET scan=?, created=? WHERE id=?", (json.dumps(scan), now, found["id"]))
+                    return found["id"]
+            while True:
+                repo_id = uuid4().hex
+                if not conn.execute("SELECT 1 FROM repos WHERE substr(id,1,?)=?", (REF, repo_id[:REF])).fetchone():
+                    break
+            conn.execute("INSERT INTO repos (id,url,owner,name,branch,sha,created,scan) VALUES (?,?,?,?,?,?,?,?)",
+                         (repo_id, url, owner, name, branch, sha, now, json.dumps(scan)))
+        return repo_id
+
+    def list_repos(self):
+        with self.connect() as conn:
+            rows = conn.execute("SELECT id,url,owner,name,branch,sha,created,json_array_length(scan,'$.routines') AS routines "
+                                "FROM repos ORDER BY created DESC LIMIT 50").fetchall()
+        return [dict(row) | {"ref": row["id"][:REF]} for row in rows]
+
+    def get_repo(self, repo_id):
+        repo_id = (repo_id or "").strip().lower()
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM repos WHERE id LIKE ? || '%' LIMIT 2", (repo_id,)).fetchall() if len(repo_id) >= REF else []
+        if len(rows) != 1:
+            raise KeyError(repo_id)
+        record = dict(rows[0])
+        record["ref"] = record["id"][:REF]
+        record["scan"] = json.loads(record["scan"])
+        return record
+
+    def repo_runs(self, repo_id, evidence=False):
+        """The latest run of each routine in a repository, keyed by routine key."""
+        with self.connect() as conn:
+            ids = [row["id"] for row in conn.execute(
+                "SELECT id, repo_key FROM runs WHERE repo_id=? ORDER BY created", (repo_id,))]
+            keys = dict(conn.execute("SELECT id, repo_key FROM runs WHERE repo_id=?", (repo_id,)).fetchall())
+        latest = {}
+        for run_id in ids:
+            latest[keys[run_id]] = run_id
+        return {key: self.get(run_id, evidence=evidence) for key, run_id in latest.items()}
+
     def resolve(self, run_id, conn=None):
         """Accept the full id or a unique prefix of at least 7 characters (the ref)."""
         run_id = (run_id or "").strip().lstrip("#").lower()
@@ -90,6 +147,7 @@ class Store:
         from .insights import summarize
         with self.connect() as conn:
             records = [dict(row) for row in conn.execute("SELECT * FROM runs ORDER BY created DESC LIMIT 100")]
+            repo_names = dict(conn.execute("SELECT id, owner || '/' || name FROM repos").fetchall())
         rows = []
         for record in records:
             record["result"] = json.loads(record["result"]) if record["result"] else None
@@ -98,6 +156,7 @@ class Store:
             rows.append({key: record[key] for key in ("id", "title", "mode", "created", "updated", "state", "stage", "error")} | {
                 "ref": record["id"][:REF], "owner": summary["owner"], "ticket": summary["ticket"], "reviewer": record["reviewer"],
                 "decision": summary["decision"], "status": summary["status"], "same": summary["same"], "tests": summary["tests"],
+                "repo": repo_names.get(record["repo_id"]), "repo_ref": (record["repo_id"] or "")[:REF] or None, "repo_key": record["repo_key"],
             })
         return rows
 

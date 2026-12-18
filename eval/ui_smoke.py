@@ -97,6 +97,28 @@ def main():
         search.fill("")
         print(f"Search finds run {ref} by ID and by who decided it.")
 
+        page.goto(BASE + "/?page=repos")
+        page.locator("#repo-url").fill("https://github.com/S-tevens/procparity")
+        page.get_by_role("button", name="Scan repository").click()
+        expect(page.locator(".repo-table")).to_be_visible(timeout=60_000)
+        row = page.locator(".repo-table tr", has_text="split_units")
+        row.locator('input[type="checkbox"]').check()
+        page.locator("#repo-mode").select_option("demo")
+        page.get_by_role("button", name="Migrate selected").click()
+        row = page.locator(".repo-table tr", has_text="split_units")
+        expect(row.get_by_role("button", name="Waiting for a decision")).to_be_visible(timeout=60_000)
+        row.get_by_role("button", name="Waiting for a decision").click()
+        page.locator("#reviewer").fill(REVIEWER)
+        for box in page.locator('.flag input[type="checkbox"]').all():
+            box.check()
+        page.get_by_role("button", name="Accept this Python").click()
+        expect(page.locator("#run-view").get_by_text(f"Accepted by {REVIEWER}").first).to_be_visible()
+        page.locator(".people").get_by_role("button", name=re.compile("split_units.sql")).click()
+        expect(page.locator(".repo-tree").get_by_role("button", name="split_units_migrated.py")).to_be_visible()
+        patch = page.request.get(BASE + page.locator('a[href$="/patch"]').get_attribute("href"))
+        assert patch.ok and "split_units_migrated.py" in patch.text(), "repository patch is missing the accepted routine"
+        print("Repository import: scanned, migrated split_units, accepted it, and the patch includes it.")
+
         page.goto(BASE + "/safety")
         expect(page.get_by_role("heading", name="How we keep generated code safe")).to_be_visible()
         browser.close()

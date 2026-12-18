@@ -17,6 +17,8 @@ const ICONS = {
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16M8 7h7",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
   filter: "M4 5h16l-6 7.5V19l-4 1.5v-8z",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  repo: "M6 3h11a1 1 0 0 1 1 1v14H7a2 2 0 0 0-2 2V4a1 1 0 0 1 1-1zM5 20a2 2 0 0 0 2 2h11v-4M9 7h5",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5h.01",
   check: "M5 12.5l4.5 4.5L19 7.5",
   checkCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6",
@@ -46,13 +48,17 @@ const ICONS = {
   shield: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
   bug: "M8 9h8v6a4 4 0 0 1-8 0zM12 9V5M9 5l1.5 2M15 5l-1.5 2M4 12h4M16 12h4M5 18l3-2M19 18l-3-2",
 };
+/* Solid marks drawn in their own grid; the GitHub mark is GitHub's own logo, used to point at GitHub. */
+const FILLED_ICONS = { github: { box: "0 0 16 16", d: "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" } };
+
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("class", "icon");
+  const filled = FILLED_ICONS[name];
+  svg.setAttribute("viewBox", filled ? filled.box : "0 0 24 24");
+  svg.setAttribute("class", filled ? "icon filled" : "icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name] || ICONS.circle);
+  path.setAttribute("d", filled ? filled.d : ICONS[name] || ICONS.circle);
   svg.append(path);
   return svg;
 }
@@ -157,7 +163,7 @@ function stamp(iso) {
 
 function table(headings, rows, className = "") {
   const head = el("tr");
-  for (const heading of headings) { const cell = el("th", heading); cell.scope = "col"; head.append(cell); }
+  for (const heading of headings) { const cell = heading instanceof Node ? append(el("th"), heading) : el("th", heading); cell.scope = "col"; head.append(cell); }
   const body = el("tbody");
   for (const values of rows) {
     const row = el("tr");
@@ -442,8 +448,9 @@ function crumbs(...items) {
 
 function workspacePage(next) {
   page = next;
-  for (const id of ["setup", "overview", "run-view", "insights"]) $(id).hidden = id !== next;
-  for (const [id, active] of [["overview-nav", next === "overview"], ["migration-nav", next === "setup"], ["insights-nav", next === "insights"]]) {
+  if (next !== "repos") leaveRepo();
+  for (const id of ["setup", "overview", "run-view", "insights", "repos"]) $(id).hidden = id !== next;
+  for (const [id, active] of [["overview-nav", next === "overview"], ["migration-nav", next === "setup"], ["insights-nav", next === "insights"], ["repos-nav", next === "repos"]]) {
     if (active) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
   }
 }
@@ -508,7 +515,7 @@ function renderRunFilter() {
 /* GitHub-style search: free text plus qualifiers such as reviewer:rohith or is:accepted. */
 const QUALIFIERS = {
   owner: ["owner", "owner"], assignee: ["owner", "owner"], reviewer: ["reviewer", "reviewer"], ticket: ["ticket", "ticket"],
-  "decided-by": ["decider", "decided by"], is: ["status", "status"], mode: ["mode", "mode"], assigned: ["assigned", "assigned to"], id: ["ref", "ID"],
+  "decided-by": ["decider", "decided by"], repo: ["repo", "repository"], is: ["status", "status"], mode: ["mode", "mode"], assigned: ["assigned", "assigned to"], id: ["ref", "ID"],
 };
 const STATUS_WORDS = { accepted: ["accepted"], rejected: ["rejected"], undecided: ["undecided", "differs"], differs: ["differs"], failed: ["failed"], running: ["running"] };
 
@@ -525,6 +532,7 @@ function parseQuery(text) {
 const runFields = (run) => ({
   title: run.title, ref: run.ref || run.id.slice(0, 7), owner: run.owner || "", ticket: run.ticket || "", reviewer: run.reviewer || "",
   decider: run.decision?.actor || runDetails.get(run.id)?.decision?.actor || "", mode: run.mode === "demo" ? "prepared demo" : "gemini",
+  repo: run.repo || "",
   status: runStatus(run)[0] === "Accepted" ? "accepted" : runStatus(run)[0] === "Rejected" ? "rejected" : run.status || "",
 });
 
@@ -1007,6 +1015,275 @@ function auditView() {
     append(el("div", undefined, "audit-tools"), append(el("label", undefined, "search"), icon("search"), search), chooser, personPick, ticketPick), body);
 }
 
+/* ---------- repositories: import a GitHub repo, migrate its routines, hand back a patch ---------- */
+
+let repoData = null;
+let repoChanges = null;
+let repoFilter = "all";
+let repoFile = "";
+let repoTimer = 0;
+const repoSelected = new Set();
+const REPO_STATUS = {
+  accepted: ["Accepted", "same"], undecided: ["Waiting for a decision", "wait"], differs: ["Differs", "differ"], running: ["Running", "wait"],
+  failed: ["Run failed", "differ"], rejected: ["Rejected", "differ"], "not started": ["Not started", "plain"], blocked: ["Can't run yet", "differ"],
+};
+const READINESS = { ready: ["Ready", "same"], review: ["Ready, needs review", "wait"], blocked: ["Blocked", "differ"] };
+
+function copyText(text, what) {
+  navigator.clipboard.writeText(text).then(
+    () => notify({ kind: "same", title: `${what} copied`, text: "Paste it into your local clone." }),
+    () => notify({ kind: "differ", title: `Could not copy ${what.toLowerCase()}`, text: "Your browser blocked clipboard access. Use the Download button instead.", where: "Repositories › Changes" }));
+}
+
+function downloadText(text, filename, type = "text/plain") {
+  const link = el("a"); link.href = URL.createObjectURL(new Blob([text], { type })); link.download = filename; link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function showRepos(focus = false) {
+  leaveRun(); leaveRepo(); workspacePage("repos"); setNotice();
+  crumbs(["All runs", () => showOverview(true)], "Repositories");
+  document.title = `Repositories · ${TITLE}`;
+  route("/?page=repos");
+  refreshList().catch(() => {});
+  const host = $("repos");
+  const field = el("input"); field.id = "repo-url"; field.type = "url"; field.placeholder = "https://github.com/owner/repo";
+  field.setAttribute("aria-label", "GitHub repository link"); field.autocomplete = "off";
+  const scanButton = button("Scan repository", undefined, "button primary", "github"); scanButton.type = "submit";
+  const form = append(el("form", undefined, "repo-import"), append(el("label", undefined, "field"), "Public GitHub repository", field), scanButton);
+  form.addEventListener("submit", (event) => { event.preventDefault(); importRepo(field, scanButton); });
+  const tryOurs = button("github.com/S-tevens/procparity", () => { field.value = "https://github.com/S-tevens/procparity"; importRepo(field, scanButton); }, "link-button");
+  const list = el("div"); list.append(el("p", "Loading imported repositories…", "muted"));
+  host.replaceChildren(append(el("div", undefined, "page-head"), el("h1", "Repositories"),
+      el("p", "Import a public GitHub repository. ProcParity finds its PostgreSQL routines, checks which can run, migrates the ones you pick, and gives you the new files and a patch to open a pull request from your own clone.", "lede")),
+    append(el("section", undefined, "panel"), form, append(el("p", undefined, "hint"), "Nothing from the repository runs outside ProcParity's sandbox, and only its .sql files are read. To try it, scan ", tryOurs, ": its 13 sample routines run without Gemini.")),
+    list);
+  if (focus) field.focus();
+  try {
+    const repos = await api("/api/repos");
+    if (page !== "repos") return;
+    list.replaceChildren(repos.length ? append(el("section", undefined, "panel"), el("h2", "Imported"),
+      table(["Repository", "Routines", "Commit", "Scanned"], repos.map((repo) => [
+        button(`${repo.owner}/${repo.name}`, () => showRepo(repo.ref, true), "link-button", "github"), String(repo.routines),
+        el("code", (repo.sha || "HEAD").slice(0, 7), "run-ref"), stamp(repo.created)]), "repo-list")) : el("p", "No repositories imported yet.", "muted"));
+  } catch (error) { list.replaceChildren(el("p", error.message, "muted")); }
+}
+
+async function importRepo(field, scanButton) {
+  if (!field.value.trim()) { fixIt({ title: "Paste a repository link", text: "Use a public github.com link, like https://github.com/owner/repo.", field, where: "Repositories › Public GitHub repository" }); return; }
+  scanButton.disabled = true; scanButton.lastChild.textContent = "Scanning…";
+  try {
+    const repo = await api("/api/repos", { method: "POST", body: JSON.stringify({ url: field.value }) });
+    notify({ kind: "same", title: `Scanned ${repo.owner}/${repo.name}`, text: `${plural(repo.routines.length, "routine")} found in ${plural(repo.files, "SQL file")}.` });
+    showRepo(repo.ref, true, repo);
+  } catch (error) {
+    fixIt({ title: "Could not scan the repository", text: error.message, field, where: "Repositories › Public GitHub repository" });
+  } finally { scanButton.disabled = false; scanButton.lastChild.textContent = "Scan repository"; }
+}
+
+function leaveRepo() { clearTimeout(repoTimer); }
+
+async function showRepo(ref, focus = false, preloaded = null) {
+  leaveRun(); leaveRepo(); workspacePage("repos"); setNotice();
+  if (!preloaded && repoData?.ref !== ref) $("repos").replaceChildren(el("p", "Loading the repository…", "muted"));
+  if (repoData?.ref !== ref) { repoSelected.clear(); repoFilter = "all"; repoFile = ""; }
+  route(`/?repo=${ref}`);
+  if (!runs.length) refreshList().catch(() => {});
+  try {
+    repoData = preloaded || await api(`/api/repos/${ref}`);
+    repoChanges = await api(`/api/repos/${ref}/changes`);
+  } catch (error) {
+    notify({ kind: "differ", title: "Could not open the repository", text: error.message, where: "Repositories", actionLabel: "Open Repositories", action: () => showRepos(true) });
+    return;
+  }
+  if (page !== "repos") return;
+  crumbs(["All runs", () => showOverview(true)], ["Repositories", () => showRepos(true)], `${repoData.owner}/${repoData.name}`);
+  document.title = `${repoData.owner}/${repoData.name} · ${TITLE}`;
+  renderRepo();
+  if (focus) $("main").focus();
+  if (repoData.routines.some((row) => row.status === "running")) repoTimer = setTimeout(() => showRepo(ref), 2500);
+}
+
+function renderRepo() {
+  const repo = repoData;
+  const github = el("a", `${repo.owner}/${repo.name}`); github.href = repo.sha ? `${repo.url}/tree/${repo.sha}` : repo.url; github.target = "_blank"; github.rel = "noopener";
+  const rescan = button("Scan again", () => { const field = el("input"); field.value = repo.url; importRepo(field, rescan); }, "button", "refresh");
+  const head = append(el("div", undefined, "run-head"),
+    append(el("div"), append(el("h1"), repo.name),
+      append(el("div", undefined, "meta"), append(el("span", undefined, "github-link"), icon("github"), append(el("b"), github)),
+        append(el("span"), "Commit ", el("code", (repo.sha || "HEAD").slice(0, 7), "run-ref")),
+        append(el("span"), plural(repo.files, "SQL file"), ", ", plural(repo.tables.length, "table")),
+        append(el("span"), "Scanned ", append(el("b"), stamp(repo.created))))),
+    append(el("div", undefined, "run-actions"), rescan));
+  $("repos").replaceChildren(head, repoProgress(), repoTable(), repoChangesPanel(), repoPullRequest());
+}
+
+function repoProgress() {
+  const total = repo => repo.routines.length;
+  const order = ["accepted", "undecided", "running", "differs", "rejected", "failed", "not started", "blocked"];
+  const bar = el("div", undefined, "repo-bar");
+  const legend = el("div", undefined, "repo-legend");
+  for (const key of order) {
+    const count = repoData.counts[key] || 0;
+    if (!count) continue;
+    const [label, kind] = REPO_STATUS[key];
+    const part = el("span", undefined, `seg ${kind} ${key.replace(" ", "-")}`); part.style.flexGrow = count; part.title = `${label}: ${count}`;
+    bar.append(part);
+    const pick = button("", () => { repoFilter = repoFilter === key ? "all" : key; renderRepo(); }, "filter-chip");
+    pick.setAttribute("aria-pressed", String(repoFilter === key));
+    append(pick, el("span", undefined, `dot ${kind}`), label, el("span", String(count), "filter-count"));
+    legend.append(pick);
+  }
+  const accepted = repoData.counts.accepted || 0;
+  return append(el("section", undefined, "panel"),
+    append(el("div", undefined, "panel-head"), el("h2", "Migration progress"), el("span", `${accepted} of ${plural(total(repoData), "routine")} accepted`, "hint")),
+    bar, legend);
+}
+
+function repoTable() {
+  const rows = repoData.routines.filter((row) => repoFilter === "all" || row.status === repoFilter);
+  const runnable = (row) => row.readiness !== "blocked" && row.status !== "running";
+  const boxes = [];
+  const body = rows.map((row) => {
+    const box = el("input"); box.type = "checkbox"; box.disabled = !runnable(row); box.checked = repoSelected.has(row.key);
+    box.setAttribute("aria-label", `Select ${row.name}`);
+    box.addEventListener("change", () => { box.checked ? repoSelected.add(row.key) : repoSelected.delete(row.key); updateMigrate(); });
+    if (runnable(row)) boxes.push([box, row]);
+    const [readyLabel, readyKind] = READINESS[row.readiness];
+    const readiness = append(el("div", undefined, "repo-ready"), chip(readyLabel, readyKind),
+      row.phase ? el("span", row.phase, "pill wait") : null, row.reason ? el("small", row.reason, "hint") : null);
+    const [statusLabel, statusKind] = REPO_STATUS[row.status] || [row.status, "plain"];
+    const latest = row.run ? append(el("span", undefined, "audit-run"), button(statusLabel, () => selectRun(row.run, row.status === "undecided" ? "decision" : undefined), "link-button"), " ", refTag({ id: row.run, ref: row.run_ref }))
+      : el("span", statusLabel, "faint");
+    if (row.run) latest.prepend(el("span", undefined, `dot ${statusKind}`));
+    return [box, append(el("div", undefined, "repo-name"), el("strong", row.name), el("small", `${row.path}:${row.line}`, "faint"), row.sample ? el("span", "Prepared translation available", "tag") : null),
+      row.tables.length ? row.tables.join(", ") : el("span", "none", "faint"), readiness, latest];
+  });
+  const all = el("input"); all.type = "checkbox"; all.setAttribute("aria-label", "Select every routine that can run");
+  all.checked = boxes.length > 0 && boxes.every(([box]) => box.checked);
+  all.addEventListener("change", () => { for (const [box, row] of boxes) { box.checked = all.checked; all.checked ? repoSelected.add(row.key) : repoSelected.delete(row.key); } updateMigrate(); });
+
+  const owner = Object.assign(el("input"), { id: "repo-owner", maxLength: 120, placeholder: "Migration owner" });
+  const ticket = Object.assign(el("input"), { id: "repo-ticket", maxLength: 80, placeholder: "Change ticket" });
+  const reviewer = Object.assign(el("input"), { id: "repo-reviewer", maxLength: 120, placeholder: "Reviewer" });
+  const password = Object.assign(el("input"), { id: "repo-password", type: "password", placeholder: "Gemini password", autocomplete: "current-password" });
+  try { password.value = sessionStorage.getItem(PASSWORD_KEY) || ""; } catch { /* private mode */ }
+  const modeSelect = el("select"); modeSelect.id = "repo-mode"; modeSelect.setAttribute("aria-label", "Who writes the Python");
+  modeSelect.append(Object.assign(el("option", "Prepared translation (samples only)"), { value: "demo" }));
+  if (config.gemini_available) modeSelect.append(Object.assign(el("option", "Gemini writes the Python"), { value: "gemini" }));
+  const go = button("Migrate selected", () => migrateRepo({ owner, ticket, reviewer, password, modeSelect, go }), "button primary", "play");
+  const summary = el("span", undefined, "hint");
+  const passwordField = append(el("label", undefined, "field compact"), "Gemini password", password);
+  function updateMigrate() {
+    const chosen = repoData.routines.filter((row) => repoSelected.has(row.key));
+    const allPrepared = chosen.length && chosen.every((row) => row.sample);
+    if (!allPrepared && modeSelect.value === "demo" && config.gemini_available) modeSelect.value = "gemini";
+    modeSelect.options[0].disabled = !allPrepared && chosen.length > 0;
+    passwordField.hidden = !(modeSelect.value === "gemini" && config.gemini_password);
+    go.disabled = !chosen.length;
+    summary.textContent = chosen.length ? `${plural(chosen.length, "routine")} selected${modeSelect.value === "gemini" ? ", owner, ticket and reviewer required" : ""}` : "Select routines to migrate";
+    all.checked = boxes.length > 0 && boxes.every(([box]) => box.checked);
+  }
+  modeSelect.addEventListener("change", updateMigrate);
+  const form = append(el("div", undefined, "repo-migrate"),
+    append(el("label", undefined, "field compact"), "Who writes the Python", modeSelect),
+    append(el("label", undefined, "field compact"), "Migration owner", owner), append(el("label", undefined, "field compact"), "Change ticket", ticket),
+    append(el("label", undefined, "field compact"), "Reviewer", reviewer), passwordField,
+    append(el("div", undefined, "actions"), go, summary));
+  setTimeout(updateMigrate, 0);
+  const hidden = repoData.routines.length - rows.length;
+  return append(el("section", undefined, "panel"),
+    append(el("div", undefined, "panel-head"), el("h2", "Routines found"), el("span", hidden ? `${rows.length} shown, ${hidden} hidden by the filter` : "Readiness is checked before anything runs", "hint")),
+    rows.length ? table([all, "Routine", "Tables", "Readiness", "Latest run"], body, "repo-table") : el("p", "No routines match this filter.", "muted"),
+    repoData.skipped.length ? disclosure(`${plural(repoData.skipped.length, "file")} skipped`, ...repoData.skipped.map((item) => el("p", `${item.path}: ${item.reason}`, "hint"))) : null,
+    form);
+}
+
+async function migrateRepo({ owner, ticket, reviewer, password, modeSelect, go }) {
+  const mode = modeSelect.value;
+  const where = (name) => `Repositories › ${repoData.name} › Routines found › ${name}`;
+  if (mode === "gemini") {
+    if (config.gemini_password && !password.value) { fixIt({ title: "Enter the Gemini password", text: "Gemini mode on this server is protected so nobody else can spend its quota.", field: password, where: where("Gemini password") }); return; }
+    for (const [input, label] of [[owner, "Migration owner"], [ticket, "Change ticket"], [reviewer, "Reviewer"]]) {
+      if (!input.value.trim()) { fixIt({ title: `Add the ${label.toLowerCase()}`, text: "Gemini runs are recorded against an owner, a change ticket and a reviewer.", field: input, where: where(label) }); return; }
+    }
+  }
+  if (reviewer.value.trim() && reviewer.value.trim().toLowerCase() === owner.value.trim().toLowerCase()) {
+    fixIt({ title: "Pick a different reviewer", text: "The migration owner can't approve their own change.", field: reviewer, where: where("Reviewer") }); return;
+  }
+  go.disabled = true;
+  try {
+    const headers = mode === "gemini" && config.gemini_password ? { "X-Gemini-Password": password.value } : {};
+    const started = await api(`/api/repos/${repoData.ref}/runs`, { method: "POST", headers, body: JSON.stringify({
+      keys: [...repoSelected], mode, owner: owner.value, change_ticket: ticket.value, reviewer: reviewer.value }) });
+    if (mode === "gemini") { try { sessionStorage.setItem(PASSWORD_KEY, password.value); } catch { /* private mode */ } }
+    repoSelected.clear();
+    notify({ kind: "info", title: `Started ${plural(started.runs.length, "run")}`, text: "Progress updates here as each finishes. Review each run, then accept it to add it to the patch." });
+    repoData = started.repo; renderRepo(); refreshList().catch(() => {});
+    repoTimer = setTimeout(() => showRepo(repoData.ref), 2500);
+  } catch (error) {
+    const fields = [[/password/i, password, "Gemini password"], [/reviewer/i, reviewer, "Reviewer"], [/owner|ticket/i, owner.value.trim() ? ticket : owner, "Migration owner and Change ticket"]];
+    const match = fields.find(([pattern]) => pattern.test(error.message));
+    fixIt({ title: "Could not start the runs", text: error.message, ...(match ? { field: match[1], where: where(match[2]) } : { where: where("Migrate selected") }) });
+    go.disabled = false;
+  }
+}
+
+function repoChangesPanel() {
+  const files = repoChanges.files;
+  const paths = Object.keys(files);
+  const panel = append(el("section", undefined, "panel"), append(el("div", undefined, "panel-head"), el("h2", "Changes"),
+    el("span", paths.length ? `${plural(paths.length, "new file")} from accepted routines` : "Empty until a routine is accepted", "hint")));
+  if (!paths.length) {
+    const waiting = repoData.routines.find((row) => row.status === "undecided");
+    panel.append(el("p", "Accept at least one routine to build the files and the patch. Only accepted routines go into the pull request.", "muted"),
+      waiting ? button(`Review ${waiting.name}`, () => selectRun(waiting.run, "decision"), "button", "check") : null);
+    return panel;
+  }
+  if (!files[repoFile]) repoFile = paths.find((path) => path.endsWith("_migrated.py")) || paths[0];
+  const tree = el("nav", undefined, "repo-tree"); tree.setAttribute("aria-label", "New files");
+  let folder = "";
+  for (const path of paths) {
+    const dir = path.slice(0, path.lastIndexOf("/"));
+    if (dir !== folder) { folder = dir; tree.append(el("span", `${dir}/`, "tree-dir")); }
+    const item = button(path.slice(path.lastIndexOf("/") + 1), () => { repoFile = path; renderRepo(); document.querySelector(".repo-file")?.scrollIntoView({ block: "nearest" }); }, "tree-file");
+    if (path === repoFile) item.setAttribute("aria-current", "true");
+    tree.append(item);
+  }
+  const content = files[repoFile];
+  const lang = repoFile.endsWith(".py") ? "py" : repoFile.endsWith(".sql") ? "sql" : "";
+  const viewer = codePanel(lang || "plain", repoFile, `${content.split("\n").length} lines`, content).node;
+  viewer.classList.add("repo-file");
+  viewer.querySelector(".code-head").append(append(el("div", undefined, "actions"),
+    button("Copy", () => copyText(content, "File"), "button", "copy"),
+    button("Download", () => downloadText(content, repoFile.split("/").pop()), "button", "download")));
+  const patchLink = append(el("a", undefined, "button"), icon("download"), "Download all (.zip)"); patchLink.href = `/api/repos/${repoData.ref}/changes.zip`;
+  panel.append(append(el("div", undefined, "actions"),
+      button("Copy all as a patch", async () => copyText(await fetch(`/api/repos/${repoData.ref}/patch`).then((r) => r.text()), "Patch"), "button", "copy"), patchLink),
+    append(el("div", undefined, "repo-files"), tree, viewer));
+  return panel;
+}
+
+function repoPullRequest() {
+  const ready = Object.keys(repoChanges.files).length > 0;
+  const steps = el("ol", undefined, "pr-steps");
+  const patch = append(el("a", undefined, "button primary"), icon("download"), "Download procparity.patch"); patch.href = `/api/repos/${repoData.ref}/patch`;
+  const body = append(el("a", undefined, "button"), icon("download"), "Download procparity-pr.md"); body.href = `/api/repos/${repoData.ref}/pr.md`;
+  repoData.commands.forEach(([label, command], index) => {
+    steps.append(append(el("li"), el("strong", label), append(el("div", undefined, "command"), el("code", command), button("Copy", () => copyText(command, "Command"), "button", "copy"))));
+    if (index === 0) steps.append(append(el("li"), el("strong", "Save these two files in that folder"), append(el("div", undefined, "actions"), patch, body)));
+  });
+  const compare = el("a", "open the compare page on GitHub"); compare.target = "_blank"; compare.rel = "noopener";
+  compare.prepend(icon("github"));
+  compare.href = `${repoData.url}/compare/${repoData.branch ? `${encodeURIComponent(repoData.branch)}...` : ""}${repoData.branch_name}?expand=1`;
+  steps.append(append(el("li"), el("strong", "No GitHub CLI?"), append(el("p", undefined, "hint"), "After pushing, ", compare, " and paste procparity-pr.md as the description.")));
+  const preview = disclosure("Preview the pull request description", append(el("pre", undefined, "pr-preview"), repoChanges.pr));
+  return append(el("section", undefined, "panel"),
+    append(el("div", undefined, "panel-head"), append(el("h2", undefined, "with-icon"), icon("github"), "Open the pull request on GitHub"), el("span", `Branch ${repoData.branch_name}`, "hint")),
+    ready ? append(el("div"), el("p", "Run these in a clone of the repository. ProcParity never pushes to GitHub for you.", "hint"), steps, preview)
+      : el("p", "The steps appear once a routine is accepted.", "muted"));
+}
+
 /* ---------- run view ---------- */
 
 const runOwner = () => record.owner || record.result?.fixture?.release?.owner || "";
@@ -1016,6 +1293,11 @@ function peopleLine() {
   const line = el("div", undefined, "meta people");
   const owner = runOwner(), ticket = record.ticket || record.result?.fixture?.release?.ticket;
   const filterBy = (key, value) => { const link = button(value, () => { setQualifier(key, value); $("run-search").focus(); }, "link-button"); link.title = `Show every run where ${key} is ${value}`; return link; };
+  if (record.repo_id) {
+    const from = button(record.repo_key.split("#")[0], () => showRepo(record.repo_id.slice(0, 7), true), "link-button");
+    from.title = "Open the repository this routine came from";
+    line.append(append(el("span"), "From ", from));
+  }
   if (owner) line.append(append(el("span"), "Owner ", filterBy("owner", owner)));
   if (ticket) line.append(append(el("span"), "Ticket ", filterBy("ticket", ticket)));
   line.append(append(el("span"), "Reviewer ", record.reviewer ? filterBy("reviewer", record.reviewer) : el("b", "Anyone")));
@@ -1937,6 +2219,7 @@ $("overview-batch").addEventListener("click", async (event) => {
 });
 $("overview-nav").addEventListener("click", () => showOverview(true));
 $("insights-nav").addEventListener("click", () => showInsights("dashboard", true));
+$("repos-nav").addEventListener("click", () => showRepos(true));
 $("samples-tab").addEventListener("click", () => setSource("sample"));
 $("upload-tab").addEventListener("click", () => setSource("upload"));
 $("run-search").addEventListener("input", renderRunLinks);
@@ -2110,6 +2393,10 @@ async function openFromUrl() {
   if (run && /^[0-9a-f]{32}$/.test(run)) {
     if (run === selected && record?.result) go(stepFrom(params.get("view")) || "code");
     else await selectRun(run, stepFrom(params.get("view")) || undefined);
+  } else if (/^[0-9a-f]{7,32}$/.test(params.get("repo") || "")) {
+    await showRepo(params.get("repo"));
+  } else if (params.get("page") === "repos") {
+    await showRepos();
   } else if (params.get("page") === "insights") {
     await showInsights(params.get("tab") === "audit" ? "audit" : "dashboard");
   } else if (params.get("new")) {
