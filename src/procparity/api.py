@@ -133,6 +133,10 @@ def create_app(store=None):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():  # browsers ask for this path on their own, outside the page's <link>
+        return FileResponse(STATIC / "favicon.png", media_type="image/png")
+
     @app.get("/", include_in_schema=False)
     def index():
         return FileResponse(STATIC / "index.html")
